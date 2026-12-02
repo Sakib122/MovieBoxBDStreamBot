@@ -1781,6 +1781,18 @@ window.MBXAudio = (function(){
 
         log: function(){ if (this.debug) { try { console.log.apply(console, ['[MBXAudio]'].concat([].slice.call(arguments))); } catch(e){} } },
         _sleep: function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); },
+        /* 🛡️ play() promise ধীর CDN-এ অনন্তকাল ঝুলতে পারে (ডেটা না এলে) — তাই সবসময়
+           ৩ সেকেন্ডে বাউন্ড করা; busy কখনো আটকে থাকবে না */
+        _playSoon: function(){
+            var video = this.video;
+            var p = null;
+            try { p = video.play(); } catch(e){ p = null; }
+            if (!p || !p.then) return Promise.resolve();
+            return Promise.race([
+                p.catch(function(){ try { video.muted = true; return video.play(); } catch(e2){ return null; } }),
+                this._sleep(3000)
+            ]);
+        },
 
         /* ---------- mediabunny লাইব্রেরি লোডার ----------
            jsDelivr/unpkg থেকে ESM ডায়নামিক import → ব্যর্থ হলে CJS টেক্সট
@@ -2015,7 +2027,7 @@ window.MBXAudio = (function(){
             var aSrc = new M.EncodedAudioPacketSource(await at.track.getCodec());
             this.vOut.addVideoTrack(vSrc);
             this.aOut.addAudioTrack(aSrc);
-            await Promise.all([this.vOut.start(), this.aOut.start()]);
+            await Promise.race([Promise.all([this.vOut.start(), this.aOut.start()]), this._sleep(3000)]);
 
             var adc = await at.track.getDecoderConfig();
             this.vPump = this._mkPump(this.videoTrack, vSrc, this.vsSB, atT, 'video', { decoderConfig: this.vdc });
@@ -2025,7 +2037,7 @@ window.MBXAudio = (function(){
 
             /* T>0.5 হলে: element ০ থেকে চালু হয় → যথেষ্ট বাফার আসামাত্র সেকেন্ডে জাম্প */
             if (atT > 0.5){
-                for (var i = 0; i < 150; i++){
+                for (var i = 0; i < 100; i++){
                     await this._sleep(100);
                     if (!this.active) return;
                     try {
@@ -2039,10 +2051,7 @@ window.MBXAudio = (function(){
                 setTimeout(function(){ self._internalSeek = false; }, 1200);
             }
             this._lastT = video.currentTime;
-            if (wasPlaying){
-                try { await video.play(); }
-                catch(e){ try { video.muted = true; await video.play(); } catch(e2){} }
-            }
+            if (wasPlaying){ await this._playSoon(); }
             this._startHeartbeat();
             this.log('engaged audio#' + audioIndex + ' @' + Number(atT).toFixed(2));
         },
@@ -2060,7 +2069,7 @@ window.MBXAudio = (function(){
                     var aa = self._bufferedAhead(self.aSB, video.currentTime);
                     if (!video.paused && !video.ended && va < 0.3 && aa < 0.3 && video.currentTime > 0.2 && self.duration && video.currentTime < self.duration - 1){
                         self._stallT += 4;
-                        if (self._stallT >= 20){
+                        if (self._stallT >= 10){
                             self.log('stall watchdog → fallback');
                             self.forceFallback(video.currentTime);
                             return;
@@ -2115,23 +2124,67 @@ window.MBXAudio = (function(){
             this.aOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(aWritable) });
             var aSrc = new M.EncodedAudioPacketSource(await at.track.getCodec());
             this.aOut.addAudioTrack(aSrc);
-            await this.aOut.start();
+            await Promise.race([this.aOut.start(), this._sleep(2500)]);
             var adc = await at.track.getDecoderConfig();
             this.aPump = this._mkPump(at.track, aSrc, sb, atT, 'audio#' + audioIndex, { decoderConfig: adc });
-            /* নতুন অডিও SB-তে অল্প ডেটা এলেই যথেষ্ট — ভিডিও তখনও চলছে */
-            for (var i = 0; i < 30; i++){
+            /* নতুন অডিও যত তাড়াতাড়ি সম্ভব — ধীর নেটে ৮ সেকেন্ড পর্যন্ত অপেক্ষা, তবু
+               ভিডিও চলতেই থাকে; ডেটা না এলেও এরর নয় — ব্যাকগ্রাউন্ডে ভরতে থাকবে */
+            for (var i = 0; i < 80; i++){
                 if (!this.active) return;
                 if (this._bufferedAhead(sb, atT) > 0.4) break;
                 await this._sleep(100);
             }
-            if (this._bufferedAhead(sb, atT) <= 0.05) throw new Error('swap append failed');
             this.currentAudioIndex = audioIndex;
             this._lastT = video.currentTime;
-            if (wasPlaying && video.paused){
-                try { await video.play(); } catch(e){ try { video.muted = true; await video.play(); } catch(e2){} }
-            }
+            if (wasPlaying && video.paused){ await this._playSoon(); }
             this._startHeartbeat();
             this.log('swapped-in audio#' + audioIndex + ' @' + Number(atT).toFixed(2) + ' (in-place, video untouched)');
+        },
+        /* ---------- সিক (v5): একই MediaSource, রিসেট নেই, রিবিল্ড নেই ----------
+           আগে currentTime=t (playhead সরে), তারপর শুধু [0, t-0.1] remove —
+           playhead সরানো রেঞ্জের বাইরে থাকায় Chrome MSE বন্ধ হয় না। t-এর পরের
+           পুরনো ডেটা overlap হিসেবে MSE নিজেই রিপ্লেস করে। ধীর নেটে এলিমেন্ট
+           নিজের waiting-এ অপেক্ষা করে — কোনো মৃত-অবস্থা নেই। */
+        _seekMSE: async function(t){
+            var M = this.lib, video = this.video, self = this;
+            var at = this.audioTracks[this.currentAudioIndex];
+            if (!at || !at.supported) throw new Error('audio track unavailable');
+            var wasPlaying = !video.paused && video.currentTime > 0.05;
+            this.busy = true;
+            try {
+                this._internalSeek = true;
+                try { video.currentTime = t; } catch(e){}
+                await this._stopAudioChain();
+                await this._stopVideoChain();
+                try {
+                    if (t > 0.3 && this.vsSB && this.aSB){
+                        var p1 = new Promise(function(res){ var h = function(){ self.vsSB.removeEventListener('updateend', h); res(); }; self.vsSB.addEventListener('updateend', h); setTimeout(res, 2000); });
+                        var p2 = new Promise(function(res){ var h = function(){ self.aSB.removeEventListener('updateend', h); res(); }; self.aSB.addEventListener('updateend', h); setTimeout(res, 2000); });
+                        try { if (this.vsSB.buffered.length) this.vsSB.remove(0, Math.max(0, t - 0.1)); } catch(e){}
+                        try { if (this.aSB.buffered.length) this.aSB.remove(0, Math.max(0, t - 0.1)); } catch(e){}
+                        await Promise.race([Promise.all([p1, p2]), this._sleep(2000)]);
+                    }
+                } catch(e){ this.log('seek-clear', e && e.message); }
+                var vWritable = this._mkWritable(this.vsSB, 'video');
+                var aWritable = this._mkWritable(this.aSB, 'audio#' + this.currentAudioIndex);
+                this.vOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(vWritable) });
+                this.aOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(aWritable) });
+                var vSrc = new M.EncodedVideoPacketSource(await this.videoTrack.getCodec());
+                var aSrc = new M.EncodedAudioPacketSource(await at.track.getCodec());
+                this.vOut.addVideoTrack(vSrc);
+                this.aOut.addAudioTrack(aSrc);
+                await Promise.race([Promise.all([this.vOut.start(), this.aOut.start()]), this._sleep(2500)]);
+                var adc = await at.track.getDecoderConfig();
+                this.vPump = this._mkPump(this.videoTrack, vSrc, this.vsSB, t, 'video', { decoderConfig: this.vdc });
+                this.aPump = this._mkPump(at.track, aSrc, this.aSB, t, 'audio#' + this.currentAudioIndex, { decoderConfig: adc });
+                this._lastT = t;
+                if (wasPlaying){ await this._playSoon(); }
+                this._startHeartbeat();
+                this.log('seeked @' + Number(t).toFixed(2) + ' (same MediaSource, no reset)');
+            } finally {
+                this.busy = false;
+                setTimeout(function(){ self._internalSeek = false; }, 1200);
+            }
         },
         switchTo: async function(i, opts){
             opts = opts || {};
@@ -2150,8 +2203,10 @@ window.MBXAudio = (function(){
                 if (this.active && opts.seek == null){
                     /* 🎯 ট্র্যাক বদল: ভিডিও চলতেই থাকে (ExoPlayer-স্টাইল), শুধু অডিও চেইন বদলায় */
                     await this._inPlaceAudioSwap(i, t);
+                } else if (this.active){
+                    /* সিক: রিসেট নেই, রিবিল্ড নেই — একই MediaSource-এ পাম্প-জাম্প */
+                    await this._seekMSE(t);
                 } else {
-                    /* সিক/প্রথম সুইচ: ফ্রেশ MSE রিবিল্ড — অবস্থান ফিরিয়ে দিয়ে সাথে সাথে প্লে */
                     await this.engage(i, t);
                 }
                 this.refreshActive();
@@ -2209,7 +2264,7 @@ window.MBXAudio = (function(){
                     setTimeout(function(){ self._internalSeek = false; }, 1200);
                 }
                 if (wasPlaying || (MBX.userWantsPlay && isFinite(pos))){
-                    try { await video.play(); } catch(e){ try { video.muted = true; await video.play(); } catch(e2){} }
+                    await this._playSoon();
                 }
                 this.renderNativeUI();
                 toast('⚠️ অডিও সুইচ সাময়িকভাবে বন্ধ — সাধারণ প্লেয়ারে ফিরে গেছে', 2600);
@@ -2241,8 +2296,8 @@ window.MBXAudio = (function(){
             this.active = false;
             if (this.vPump) this.vPump.running = false;
             if (this.aPump) this.aPump.running = false;
-            try { if (this.vPump) await this.vPump.promise; } catch(e){}
-            try { if (this.aPump) await this.aPump.promise; } catch(e){}
+            try { if (this.vPump) await Promise.race([this.vPump.promise, this._sleep(1500)]); } catch(e){}
+            try { if (this.aPump) await Promise.race([this.aPump.promise, this._sleep(1500)]); } catch(e){}
             try { if (this.vOut) await this.vOut.cancel(); } catch(e){}
             try { if (this.aOut) await this.aOut.cancel(); } catch(e){}
             try { if (this._url) URL.revokeObjectURL(this._url); } catch(e){}
