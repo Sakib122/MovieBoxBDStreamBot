@@ -7,8 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <link rel="icon" href="https://img.sanishtech.com/u/62e636411ff87f8ccbdd9eb50eb18279.png" type="image/x-icon">
 
-    <script id="popunder-main-script" src="https://pl21423250.profitableratecpmnetwork.com/1d/c3/f8/1dc3f8acdb14ff956d47dfdf409aaeeb.js"></script>
-
+    
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
@@ -144,10 +143,6 @@
 
         #watchBtn { width: 100%; padding: 60px 20px; border: 2px dashed var(--accent); border-radius: 15px; text-align: center; cursor: pointer; background: rgba(34,211,238,.04); }
         /* 📢 অ্যাড ব্যানার স্লট (উপরে + নিচে) — প্লেয়ার/বাটন কিছুই ঢাকে না */
-        .ad-slot { display: flex; justify-content: center; align-items: flex-start; margin: 0 auto 14px; max-width: 100%; overflow: hidden; }
-        .ad-frame { flex: 0 0 auto; transform-origin: top center; }
-        .ad-frame iframe { display: block; border: 0; }
-
         .glass-card { background: var(--card); padding: 15px; border-radius: 13px; margin-bottom: 14px; border: 1px solid var(--border); }
         .btn-glass { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border-radius: 11px; font-weight: 700; margin-bottom: 8px; transition: .2s; cursor: pointer; border: 1px solid var(--border); color: #fff; text-decoration: none !important; background: rgba(255,255,255,.04); }
         .btn-main { background: linear-gradient(45deg, var(--accent), var(--accent2)) !important; color: #04141a !important; border: none; font-size: 1.05rem; }
@@ -167,7 +162,6 @@
         .smart-notice.good { border-color: rgba(45,212,191,.5); background: rgba(45,212,191,.06); color: #b8f0e8; }
         .smart-notice b { font-weight: 800; }
 
-        #popunder-trigger { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 2000; display: block; background: transparent; }
         #eyeCareOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,165,0,.12); pointer-events: none; z-index: 9999; display: none; }
 
         /* ═══ MovieBoxBD ব্র্যান্ড ক্রেডিট (ছোট ব্যাজ, ডান-নিচে) ═══ */
@@ -181,7 +175,6 @@
 </head>
 <body>
 
-    <div id="popunder-trigger" onclick="handlePopunder('global_trigger')"></div>
     <div id="eyeCareOverlay"></div>
 
     <div class="notice-bar" id="notice-container">
@@ -194,20 +187,6 @@
     </nav>
 
     <div class="main-container">
-
-        <!-- 📢 অ্যাড ব্যানার ১ (উপরে): Adsterra 468x60 -->
-        <div class="ad-slot" id="adTopSlot"><div class="ad-frame" style="width:468px;height:60px;">
-            <script type="text/javascript">
-                atOptions = {
-                    'key' : 'e29a2af548bd3c9fa5512bd423e484a5',
-                    'format' : 'iframe',
-                    'height' : 60,
-                    'width' : 468,
-                    'params' : {}
-                };
-            </script>
-            <script type="text/javascript" src="https://bicea.org/22/e29a2af548bd3c9fa5512bd423e484a5"></script>
-        </div></div>
 
         <div id="player-section">
             <div class="player-head">
@@ -292,20 +271,6 @@
             <div class="movie-meta" id="mbxMeta"></div>
         </div>
 
-        <!-- 📢 অ্যাড ব্যানার ২ (নিচে): Adsterra 320x50 -->
-        <div class="ad-slot" id="adBottomSlot"><div class="ad-frame" style="width:320px;height:50px;">
-            <script type="text/javascript">
-                atOptions = {
-                    'key' : 'a19161feecb13d6d32cfa3a7f599f5a2',
-                    'format' : 'iframe',
-                    'height' : 50,
-                    'width' : 320,
-                    'params' : {}
-                };
-            </script>
-            <script type="text/javascript" src="https://bicea.org/22/a19161feecb13d6d32cfa3a7f599f5a2"></script>
-        </div></div>
-
         <div class="glass-card text-center">
             <div class="fw-bold text-truncate">{{ file_name }}</div>
             <div class="small mt-1" style="color:var(--dim)">Size: {{ file_size }}</div>
@@ -379,12 +344,18 @@
     <script>
         const CONFIG = {
             notice: "⚡ প্লে চাপলেই HD স্ট্রিম | বড় ফাইলে GET FILE = ফুল স্পিড ডাউনলোড | Join @SakibMovieBox",
+            /* 💰 ডাইরেক্ট অ্যাড লিঙ্ক ×৫ — ব্যাগ-রোটেশন: একই ইউজার পরপর এক লিঙ্ক পায় না */
             directAds: [
-                "https://www.profitableratecpmnetwork.com/wtybxutcsy?key=7ef304669bcfc15f3404e1a5e5dcf1ba",
+                "https://asiafilm.org/4/7ef304669bcfc15f3404e1a5e5dcf1ba",
+                "https://uplcm.com/4/10918781",
+                "https://asiafilm.org/4/dd496e8de5fdbe10f2ccf3defc93c342",
+                "https://uplcm.com/4/10942807",
+                "https://asiafilm.org/4/1952b9f3548cd57e994e610fde24e41f"
             ],
-            popunderJS: "https://pl21423250.profitableratecpmnetwork.com/1d/c3/f8/1dc3f8acdb14ff956d47dfdf409aaeeb.js",
-            // 💰 STREAM AD: কুলডাউন সেকেন্ডে (ফুলস্ক্রিনে ৯০s, বাইরে ৬০s)
-            streamAdCooldown: 60,
+            /* 🎬 ইন্টারস্টিশিয়াল: কাউন্টডাউন (সেকেন্ড), নো-টাচ অ্যাডের অপেক্ষা (৫ মিনিট), দুই অ্যাডের ন্যূনতম ফাঁক */
+            adCountdown: 5,
+            adIdleSec: 300,
+            adCooldown: 120,
             // 🎯 স্মার্ট নোটিস: বন্ধ করতে false
             smartNotice: true,
             soundText: {
@@ -397,7 +368,6 @@
         function deleteNotice(){ document.getElementById('notice-container').style.display='none'; }
         function deleteSoundBox(){ document.querySelector('.sound-fix-box').style.display='none'; }
         if(CONFIG.notice === ""){ deleteNotice(); } else { document.getElementById('marquee-element').innerText = CONFIG.notice; }
-        document.getElementById('popunder-main-script').src = CONFIG.popunderJS;
 
         function setLanguage(lang){
             const t = document.getElementById('instruction-text');
@@ -418,86 +388,137 @@
             if (navigator.share) { try { await navigator.share({title, url: link}); } catch(e){} }
             else { navigator.clipboard.writeText(link); alert("Link Copied!"); }
         }
-        let linkIndex = 0; const cooldowns = {};
-        function handlePopunder(btnId, callback){
-            const now = Date.now(), cd = 1800000;
-            if (CONFIG.directAds.length > 0 && (!cooldowns[btnId] || (now - cooldowns[btnId] > cd))) {
-                window.open(CONFIG.directAds[linkIndex % CONFIG.directAds.length], '_blank');
-                linkIndex++; cooldowns[btnId] = now;
-                if (btnId === 'global_trigger') { document.getElementById('popunder-trigger').style.display = 'none'; }
-            }
-            if (callback) callback();
-        }
+        /* 🚫 পপআন্ডার বাদ — বাটনগুলো এখন শুধু নিজের কাজ করে; অ্যাড শুধু ইন্টারস্টিশিয়ালে (নিচে AD MANAGER) */
+        function handlePopunder(btnId, callback){ if (callback) callback(); }
 
         /* ============================================================
-           💰 STREAM AD ENGINE v6 — লস-প্রুফ (কিউ ব্রাউজারে সেভ থাকে)
-           - ফুলস্ক্রিনে সিক: অ্যাড কিউতে জমে (মুভি নিরবচ্ছিন্ন, ফুলস্ক্রিন অটুট)
-           - কিউ localStorage-এ সেভ: ব্রাউজার বন্ধ করেও অ্যাড হারায় না 💾
-           - ⛶ বাটনে বের হলে: ওই জেস্চারেই জমা অ্যাড খোলা শুরু
-           - পরে যেকোনো সময় পেজে ফিরলে: প্রথম টাচে বাকি অ্যাড খোলে
-           - মুভি শেষ: অটো-ছোট স্ক্রিন + ফ্লাশ প্রস্তুতি
-           - Adsterra Direct Link (শুধু একটাই নেটওয়ার্ক)
+           💰 AD MANAGER v3 — ইন্টারস্টিশিয়াল সিস্টেম (ব্যানার/পপআন্ডার নেই)
+           - ৫টা ডাইরেক্ট লিঙ্ক: ব্যাগ-রোটেশন — একই ইউজার পরপর এক লিঙ্ক পায় না (sessionStorage)
+           - ট্রিগার: ① প্রথম প্লে ② সিক/±১০s/সোয়াইপ ③ ৫ মিনিট স্ট্রিমে কোনো টাচ না থাকলে
+           - প্রতিবার: ৫ সেকেন্ড কাউন্টডাউন ওভারলে → মুভি ঠিক সেই জায়গা থেকে স্মুথ প্লে
+           - কুলডাউন: দুই ইন্টারস্টিশিয়ালের মাঝে ন্যূনতম CONFIG.adCooldown সেকেন্ড
         ============================================================ */
-        let lastStreamAd = 0;
-        let pendingAds = 0;
-        let flushArmed = false;
-        try { pendingAds = parseInt(localStorage.getItem('mbx_adq') || '0') || 0; if (pendingAds > 3) pendingAds = 3; } catch(e){}
-        function saveQueue(){ try { localStorage.setItem('mbx_adq', String(pendingAds)); } catch(e){} }
-
-        function tryOpenAd(){
-            if (!CONFIG.directAds.length) return false;
-            const adUrl = CONFIG.directAds[linkIndex % CONFIG.directAds.length];
-            linkIndex++;
-            let w = null;
-            try { w = window.open(adUrl, '_blank'); } catch(e){}
-            saveQueue();
-            return !!w;
+        let lastInterstitial = 0, pendingIdleAds = 0;
+        function _adBag(){
+            let bag = null;
+            try { bag = JSON.parse(sessionStorage.getItem('mbx_adbag') || 'null'); } catch(e){}
+            if (!Array.isArray(bag) || !bag.length){
+                bag = CONFIG.directAds.map((_, i) => i);
+                for (let i = bag.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+                let last = null;
+                try { last = sessionStorage.getItem('mbx_adlast'); } catch(e){}
+                if (last !== null && bag.length > 1 && CONFIG.directAds[bag[0]] === last){ [bag[0], bag[1]] = [bag[1], bag[0]]; }
+            }
+            return bag;
         }
-
-        function armFlush(){
-            if (flushArmed || pendingAds <= 0) return;
-            flushArmed = true;
-            const flush = () => {
-                document.removeEventListener('touchend', flush, true);
-                document.removeEventListener('click', flush, true);
-                flushArmed = false;
-                if (pendingAds > 0) {
-                    if (tryOpenAd()) pendingAds--;
-                    saveQueue();
-                    if (pendingAds > 0) armFlush();
-                }
+        function nextAdLink(){
+            if (!CONFIG.directAds.length) return null;
+            const bag = _adBag(), idx = bag.shift(), link = CONFIG.directAds[idx];
+            try { sessionStorage.setItem('mbx_adbag', JSON.stringify(bag)); sessionStorage.setItem('mbx_adlast', link); } catch(e){}
+            return link;
+        }
+        window.nextAdLink = nextAdLink;
+        function _bnDigits(s){ const m = {'0':'০','1':'১','2':'২','3':'৩','4':'৪','5':'৫','6':'৬','7':'৭','8':'৮','9':'৯'}; return String(s).split('').map(c => m[c] || c).join(''); }
+        function _buildAdOverlay(){
+            let ov = document.getElementById('mbxAdOverlay');
+            if (ov) return ov;
+            const video = document.getElementById('mbxVideo');
+            const host = video ? video.parentElement : document.body;
+            try { if (host && getComputedStyle(host).position === 'static') host.style.position = 'relative'; } catch(e){}
+            ov = document.createElement('div'); ov.id = 'mbxAdOverlay';
+            ov.innerHTML = '<div class="mbx-ad-card">' +
+                '<div class="mbx-ad-tag">📢 বিজ্ঞাপন</div>' +
+                '<div class="mbx-ad-count" id="mbxAdCount">৫</div>' +
+                '<div class="mbx-ad-msg">অনুগ্রহ করে ৫ সেকেন্ড অপেক্ষা করুন…</div>' +
+                '<div class="mbx-ad-sub">মুভি ঠিক এই জায়গা থেকেই আবার চলবে ▶</div>' +
+                '<button class="mbx-ad-open" id="mbxAdOpen" type="button">বিজ্ঞাপন খুলুন ↗</button>' +
+                '<button class="mbx-ad-x" id="mbxAdX" type="button">✕ চালিয়ে যান</button>' +
+                '</div>';
+            (host || document.body).appendChild(ov);
+            const st = document.createElement('style'); st.id = 'mbxAdCSS';
+            st.textContent = [
+                '#mbxAdOverlay{position:absolute;inset:0;z-index:3600;display:none;align-items:center;justify-content:center;',
+                'background:rgba(5,8,12,.82);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}',
+                '.mbx-ad-card{width:min(340px,86%);text-align:center;background:rgba(13,17,23,.92);border:1px solid rgba(255,255,255,.1);',
+                'border-radius:18px;padding:26px 20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}',
+                '.mbx-ad-tag{font-size:11px;font-weight:700;letter-spacing:2px;color:#8b95a3;margin-bottom:10px}',
+                '.mbx-ad-count{font-size:64px;font-weight:800;color:#22d3ee;line-height:1;margin-bottom:12px}',
+                '.mbx-ad-msg{font-size:15px;color:#e7edf3;margin-bottom:6px}',
+                '.mbx-ad-sub{font-size:12px;color:#8b95a3;margin-bottom:16px}',
+                '.mbx-ad-open,.mbx-ad-x{display:inline-block;border-radius:12px;padding:10px 18px;font-size:14px;cursor:pointer;font-family:inherit;margin:4px}',
+                '.mbx-ad-open{background:#22d3ee;border:0;color:#04121a;font-weight:700}',
+                '.mbx-ad-x{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#cfd6df}',
+                '@media (max-width:640px){.mbx-ad-count{font-size:52px}.mbx-ad-card{padding:20px 14px}}'
+            ].join('');
+            document.head.appendChild(st);
+            return ov;
+        }
+        function showInterstitial(reason){
+            const video = document.getElementById('mbxVideo');
+            if (!video || !CONFIG.directAds.length) return;
+            const now = Date.now();
+            if (reason !== 'first' && now - lastInterstitial < (CONFIG.adCooldown || 120) * 1000) return;
+            lastInterstitial = now;
+            if (location.search.indexOf('adDebug') >= 0) console.log('[AD]', reason, 'trig t=' + video.currentTime.toFixed(2), 'paused=' + video.paused, 'hasPlayed=' + MBX.hasPlayed, 'lgOn=' + (typeof lg !== 'undefined' ? lg.on : '-'));
+            const link = nextAdLink();
+            /* 🎬 ওভারলে ভিডিওকে কখনো স্পর্শ করে না (pause/seek/play রেস-কন্ডিশন এড়াতে):
+               পপআপ + কাউন্টডাউন কার্ড দেখায়, মুভি পেছনে নিজে চলতেই থাকে —
+               ৫ সেকেন্ড পর কার্ড সরে যায়, মুভি নিরবচ্ছিন্নভাবে চলে। */
+            const ov = _buildAdOverlay();
+            const openBtn = ov.querySelector('#mbxAdOpen'), xBtn = ov.querySelector('#mbxAdX'), countEl = ov.querySelector('#mbxAdCount');
+            let opened = false;
+            /* জেস্চার-ট্রিগার (প্লে/সিক) — এই মুহূর্তেই নতুন ট্যাবে অ্যাড; নো-টাচ অ্যাডে পপআপ ব্লক হয় → পরের টাচে খোলে */
+            if (link && reason !== 'idle'){ try { opened = !!window.open(link, '_blank'); } catch(e){} }
+            else if (link){ pendingIdleAds = Math.min(pendingIdleAds + 1, 1); }
+            openBtn.style.display = (link && (reason === 'idle' || !opened)) ? 'inline-block' : 'none';
+            if (location.search.indexOf('adDebug') >= 0) console.log('[AD] show', reason, 't=' + video.currentTime.toFixed(2));
+            countEl.textContent = _bnDigits(CONFIG.adCountdown || 5);
+            ov.style.display = 'flex';
+            let n = CONFIG.adCountdown || 5, timer = null;
+            const done = function(){
+                if (timer) clearInterval(timer);
+                if (location.search.indexOf('adDebug') >= 0) console.log('[AD] hide t=' + video.currentTime.toFixed(2));
+                ov.style.display = 'none';
             };
-            setTimeout(() => {
-                document.addEventListener('touchend', flush, true);
-                document.addEventListener('click', flush, true);
-            }, 250);
+            timer = setInterval(function(){
+                n--;
+                if (n <= 0){ done(); return; }
+                countEl.textContent = _bnDigits(n);
+            }, 1000);
+            xBtn.onclick = done;
+            openBtn.onclick = function(){ if (link){ try { window.open(link, '_blank'); } catch(e){} } };
         }
-
         function fireStreamAd(){
             if (!CONFIG.directAds.length) return;
-            const now = Date.now();
-            const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-            const cd = (isFs ? 90 : 60) * 1000;
-            if (now - lastStreamAd < cd) return;
-            lastStreamAd = now;
-
-            if (isFs) {
-                // 🎬 ফুলস্ক্রিনে: অ্যাড খোলা যাবে না (ফুলস্ক্রিন ভাঙবে) — কিউতে জমাও (সেভসহ)
-                if (pendingAds < 3) { pendingAds++; saveQueue(); }
-                return;
-            }
-            tryOpenAd();
+            const video = document.getElementById('mbxVideo');
+            if (!video) return;
+            showInterstitial(!MBX.hasPlayed ? 'first' : 'seek');
         }
-
-        // ফুলস্ক্রিন থেকে বের হলে: জেস্চার থাকায় সরাসরি অ্যাড খোলা শুরু
-        ['fullscreenchange','webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
-            const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-            if (!fs && pendingAds > 0) {
-                if (tryOpenAd()) pendingAds--;
-                saveQueue();
-                if (pendingAds > 0) armFlush();
-            }
-        }));
+        /* ⏱️ নো-টাচ ওয়াচডগ: ভিডিও চলা অবস্থায় CONFIG.adIdleSec (৫ মিনিট) স্ট্রিমে কোনো টাচ/ক্লিক না থাকলে ইন্টারস্টিশিয়াল */
+        (function(){
+            let lastAct = Date.now();
+            const reset = function(){
+                lastAct = Date.now();
+                if (pendingIdleAds > 0){
+                    pendingIdleAds = 0;
+                    const link = nextAdLink();
+                    if (link){ try { window.open(link, '_blank'); } catch(e){} }
+                }
+            };
+            ['pointerdown','touchstart','click','keydown','wheel'].forEach(function(ev){
+                document.addEventListener(ev, reset, { passive: true });
+            });
+            setInterval(function(){
+                const video = document.getElementById('mbxVideo');
+                if (!video || video.paused || video.ended || !MBX.hasPlayed) return;
+                const ov = document.getElementById('mbxAdOverlay');
+                if (ov && ov.style.display !== 'none') return;
+                if (Date.now() - lastAct >= (CONFIG.adIdleSec || 300) * 1000){
+                    lastAct = Date.now();
+                    showInterstitial('idle');
+                }
+            }, 2000);
+        })();
 
         function fmtTime(sec){
             sec = Math.max(0, Math.floor(sec||0));
@@ -543,29 +564,6 @@
             document.querySelectorAll('#mbxMeta .pill.clickable').forEach(p => p.addEventListener('click', () => (window.MBXAudio ? MBXAudio.nativeToast() : toast('🎧 অডিও বদলাতে MX Player / VLC-তে ওপেন করুন'))));
         }
         buildFileInfoUI();
-
-        /* 📢 ছোট স্ক্রিনে 468px ব্যানার স্ক্রিনের মধ্যে অটো-স্কেল হয় (কাটা পড়ে না) */
-        function fitAdBanners(){
-            document.querySelectorAll('.ad-slot').forEach(slot => {
-                const fr = slot.querySelector('.ad-frame');
-                if (!fr) return;
-                const fw = parseFloat(fr.style.width) || fr.offsetWidth;
-                const fh = parseFloat(fr.style.height) || fr.offsetHeight;
-                const w = slot.clientWidth;
-                if (fw && w && w < fw) {
-                    const s = w / fw;
-                    fr.style.transform = 'scale(' + s + ')';
-                    slot.style.height = Math.round(fh * s) + 'px';
-                } else {
-                    fr.style.transform = '';
-                    slot.style.height = '';
-                }
-            });
-        }
-        window.addEventListener('resize', fitAdBanners);
-        window.addEventListener('orientationchange', () => setTimeout(fitAdBanners, 300));
-        setTimeout(fitAdBanners, 200);
-        setTimeout(fitAdBanners, 1200);
 
         /* ===== Settings menu ===== */
         function buildMenu(){
@@ -1714,6 +1712,7 @@
                     const gain = ctx.createGain();
                     gain.gain.value = 4;
                     src.connect(gain); gain.connect(ctx.destination);
+                    MBX.boostGain = gain; /* 🔊 অডিও প্যানেলের Sound Booster এই নোড ঘোরায় */
                     window.audioBoosted = true;
                 } catch(e){}
             }
@@ -1787,7 +1786,7 @@ window.MBXAudio = (function(){
         lib: null, libLoading: null,
         input: null, videoTrack: null, audioTracks: [], vdc: null, duration: 0,
         available: false, active: false, dead: false, busy: false, probed: false, probing: false,
-        probeState: '', failReason: '',
+        probeState: '', failReason: '', boost: 100, _actx: null, _gain: null, _srcNode: null,
         currentAudioIndex: -1,
         ms: null, vsSB: null, aSB: null, vOut: null, aOut: null, vPump: null, aPump: null,
         _aMime: null, _url: null, _lastT: 0,
@@ -1853,16 +1852,17 @@ window.MBXAudio = (function(){
                 try { self.vdc = await vt.getDecoderConfig(); } catch(e){ self.vdc = null; }
                 var tracks = [];
                 for (var i = 0; i < ats.length; i++){
-                    var t = ats[i], codec = null, mime = null, ok = false;
+                    var t = ats[i], codec = null, mime = null, ok = false, nCh = null;
                     try {
                         var dc = await t.getDecoderConfig();
                         codec = dc ? dc.codec : null;
+                        nCh = (dc && dc.numberOfChannels) || null;
                         if (codec){ mime = 'audio/mp4; codecs="' + codec + '"'; ok = MediaSource.isTypeSupported(mime); }
                     } catch(e){}
                     var lang = 'und', name = null;
                     try { lang = (await t.getLanguageCode()) || 'und'; } catch(e){}
                     try { name = ((await t.getName()) || '').trim() || null; } catch(e){}
-                    tracks.push({ track: t, lang: lang, name: name, codec: codec, mime: mime, supported: ok, index: tracks.length });
+                    tracks.push({ track: t, lang: lang, name: name, codec: codec, mime: mime, supported: ok, nCh: nCh, index: tracks.length });
                 }
                 self.audioTracks = tracks;
                 var vMime = self.vdc ? 'video/mp4; codecs="' + self.vdc.codec + '"' : null;
@@ -2182,6 +2182,7 @@ window.MBXAudio = (function(){
                     p.addEventListener('click', function(ev){ ev.preventDefault(); ev.stopPropagation(); self.switchTo(parseInt(p.getAttribute('data-ai'))); });
                 });
             };
+            this._panelCSS(); /* ব্যাজ z-index সহ প্যানেল স্টাইল আগেই বসাও — ব্যাজ ক্লিকযোগ্য হতে হবে */
             var ma = document.getElementById('menuAudio');
             if (ma){ ma.innerHTML = html; bind(ma); }
             document.querySelectorAll('#mbxMeta .mm-row').forEach(function(r){
@@ -2192,7 +2193,13 @@ window.MBXAudio = (function(){
                 }
             });
             var hint = document.querySelector('#mbxMeta .mm-hint');
-            if (hint) hint.innerHTML = '🎧 <b>ইন-প্লেয়ার অডিও সুইচ চালু!</b> উপরের বাটনে বা প্লেয়ারের ⚙️ মেনু → AUDIO থেকে ট্র্যাক বদলান — সাউন্ড সাথে সাথে বদলে যাবে। 🎬';
+            if (hint) hint.innerHTML = '🎧 <b>ইন-প্লেয়ার অডিও সুইচ চালু!</b> উপরের <b>ভাষার ব্যাজে</b> চাপ দিলে অডিও প্যানেল খুলবে (ট্র্যাক + Sound Booster) — অথবা নিচের পিলে চেপেই সাথে সাথে ট্র্যাক বদলান। 🎬';
+            /* 🔊 টপ অডিও ব্যাজ (হেডফোন আইকন) → অডিও প্যানেল খোলে */
+            document.querySelectorAll('#mbxBadges .v-badge').forEach(function(bd){
+                if (!bd.querySelector('.fa-headphones')) return;
+                bd.classList.add('mbx-badge-btn');
+                bd.addEventListener('click', function(ev){ ev.preventDefault(); ev.stopPropagation(); self.openPanel(); });
+            });
             var ls = document.querySelector('.sound-fix-box .lang-switch');
             if (ls){
                 ls.innerHTML = this.audioTracks.map(function(t, i){
@@ -2214,6 +2221,140 @@ window.MBXAudio = (function(){
             document.querySelectorAll('.sound-fix-box .lang-btn[data-ai]').forEach(function(b){
                 b.classList.toggle('active', parseInt(b.getAttribute('data-ai')) === cur);
             });
+        },
+
+        /* ---------- 🔊 অডিও প্যানেল (রেফারেন্স স্টাইল): ট্র্যাক লিস্ট + Sound Booster ---------- */
+        chStr: function(t){
+            var n = t.nCh;
+            if (n === 1) return '1.0'; if (n === 2) return '2.0'; if (n === 6) return '5.1'; if (n === 8) return '7.1';
+            return n ? n + 'ch' : '2.0';
+        },
+        _panelCSS: function(){
+            if (document.getElementById('mbxPanelCSS')) return;
+            var st = document.createElement('style'); st.id = 'mbxPanelCSS';
+            st.textContent = [
+                '#mbxPanel{position:absolute;top:52px;right:12px;z-index:3400;width:min(320px,88%);display:none;',
+                'background:rgba(13,17,23,.97);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:14px;',
+                'box-shadow:0 18px 50px rgba(0,0,0,.55);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}',
+                '.mbx-ph{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}',
+                '.mbx-ph span{font-size:12px;font-weight:700;letter-spacing:1.5px;color:#9aa4b2}',
+                '.mbx-px{background:none;border:0;color:#cfd6df;font-size:18px;cursor:pointer;padding:2px 6px;line-height:1}',
+                '.mbx-sec{font-size:11px;font-weight:700;letter-spacing:1.2px;color:#8b95a3;margin:10px 0 6px}',
+                '.mbx-track{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;margin:6px 0;',
+                'background:rgba(255,255,255,.05);border:1px solid transparent;border-radius:12px;color:#fff;',
+                'font-size:14px;cursor:pointer;text-align:left;font-family:inherit}',
+                '.mbx-track.active{background:rgba(34,211,238,.13);border-color:rgba(34,211,238,.5);color:#22d3ee}',
+                '.mbx-ch{background:rgba(255,255,255,.1);border-radius:6px;padding:2px 8px;font-size:11px;font-style:normal;color:inherit}',
+                '.mbx-lang{font-size:10px;color:#9aa4b2;font-style:normal;letter-spacing:.6px}',
+                '.mbx-check{margin-left:auto;font-weight:700}',
+                '.mbx-boost{display:flex;flex-wrap:wrap;gap:8px}',
+                '.mbx-boost button{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#fff;',
+                'border-radius:10px;padding:8px 12px;font-size:13px;cursor:pointer;font-family:inherit}',
+                '.mbx-boost button.active{background:#22d3ee;border-color:#22d3ee;color:#04121a;font-weight:700}',
+                '.mbx-boost button:disabled{opacity:.45;cursor:not-allowed}',
+                '.mbx-note{font-size:11px;color:#8b95a3;margin-top:8px;line-height:1.5}',
+                '#mbxBadges .v-badge.mbx-badge-btn{cursor:pointer}',
+                '.v-badges{pointer-events:auto}' /* প্যারেন্ট ওভারলে pointer-events:none — ব্যাজ নিজে ক্লিকযোগ্য হতে হবে */
+            ].join('');
+            document.head.appendChild(st);
+        },
+        buildPanel: function(){
+            this._panelCSS();
+            if (document.getElementById('mbxPanel')) return;
+            var host = this.video.parentElement;
+            try { if (host && getComputedStyle(host).position === 'static') host.style.position = 'relative'; } catch(e){}
+            var panel = document.createElement('div'); panel.id = 'mbxPanel';
+            panel.innerHTML = '<div class="mbx-ph"><span>🔊 AUDIO</span><button class="mbx-px" aria-label="close">✕</button></div>' +
+                '<div class="mbx-sec">AUDIO TRACK</div><div class="mbx-tracks"></div>' +
+                '<div class="mbx-sec">SOUND BOOSTER</div><div class="mbx-boost">' +
+                '<button data-boost="100">100%</button><button data-boost="150">150%</button>' +
+                '<button data-boost="250">250%</button><button data-boost="400">400% Max</button></div>' +
+                '<div class="mbx-note">১০০% ছাড়া লেভেলে সাউন্ড না এলে আবার ১০০%-এ চাপ দিন।</div>';
+            var self = this;
+            panel.querySelector('.mbx-px').addEventListener('click', function(){ self.closePanel(); });
+            panel.querySelectorAll('.mbx-boost button').forEach(function(b){
+                b.addEventListener('click', function(){ self.applyBoost(parseInt(b.getAttribute('data-boost'))); });
+            });
+            panel.querySelectorAll('.mbx-tracks').forEach(function(box){
+                box.addEventListener('click', function(ev){
+                    var row = ev.target.closest('.mbx-track'); if (!row) return;
+                    self.switchTo(parseInt(row.getAttribute('data-ai')));
+                    self.updatePanel(); self.refreshActive();
+                });
+            });
+            (host || document.body).appendChild(panel);
+            /* iOS-এ MediaElementSource নিরাপদ নয় — বুস্ট সেকশন নিষ্ক্রিয় */
+            if (/iP(hone|ad|od)/.test(navigator.userAgent) && !/CriOS|FxiOS/.test(navigator.userAgent)){
+                panel.querySelectorAll('.mbx-boost button').forEach(function(b){ b.disabled = true; });
+                panel.querySelector('.mbx-note').textContent = 'iPhone/iPad-এ Sound Booster সাপোর্ট করে না।';
+            }
+        },
+        updatePanel: function(){
+            var panel = document.getElementById('mbxPanel'); if (!panel) return;
+            var self = this, box = panel.querySelector('.mbx-tracks');
+            if (box){
+                box.innerHTML = this.audioTracks.map(function(t, i){
+                    var active = i === self.currentAudioIndex;
+                    return '<button class="mbx-track' + (active ? ' active' : '') + '" data-ai="' + i + '">' +
+                        '<span>' + self.esc(self.labelOf(t)) + '</span>' +
+                        '<span class="mbx-ch">' + self.chStr(t) + '</span>' +
+                        '<span class="mbx-lang">' + self.esc(String(t.lang || '').slice(0, 2).toUpperCase() || '—') + '</span>' +
+                        (active ? '<span class="mbx-check">✓</span>' : '') + '</button>';
+                }).join('');
+            }
+            panel.querySelectorAll('.mbx-boost button').forEach(function(b){
+                b.classList.toggle('active', parseInt(b.getAttribute('data-boost')) === (self.boost || 100));
+            });
+        },
+        openPanel: function(){
+            if (!this.available){ this.nativeToast(); return; }
+            this.buildPanel(); this.updatePanel();
+            var self = this, panel = document.getElementById('mbxPanel');
+            panel.style.display = 'block';
+            setTimeout(function(){
+                var off = function(ev){
+                    if (panel.style.display !== 'block') { document.removeEventListener('pointerdown', off, true); return; }
+                    if (!panel.contains(ev.target)) { self.closePanel(); document.removeEventListener('pointerdown', off, true); }
+                };
+                document.addEventListener('pointerdown', off, true);
+            }, 10);
+        },
+        closePanel: function(){ var p = document.getElementById('mbxPanel'); if (p) p.style.display = 'none'; },
+        applyBoost: function(pct){
+            var self = this;
+            try {
+                /* টেমপ্লেটের নিজস্ব WebAudio গ্রাফ থাকলে (tryBoost, বেস ৪×) সেটাই ব্যবহার —
+                   একই এলিমেন্টে দ্বিতীয় MediaElementSource বানানো যায় না */
+                if (window.audioBoosted && typeof MBX !== 'undefined' && MBX.actx && MBX.boostGain){
+                    if (MBX.actx.state === 'suspended'){ MBX.actx.resume(); }
+                    MBX.boostGain.gain.value = 4 * pct / 100;
+                    this.boost = pct;
+                    if (typeof toast === 'function') toast('🔊 সাউন্ড বুস্ট: ' + pct + '%');
+                    this.updatePanel();
+                    return;
+                }
+                if (pct <= 100){
+                    if (this._gain){ try { this._gain.gain.value = 1; } catch(e){} }
+                    this.boost = pct; this.updatePanel();
+                    if (typeof toast === 'function') toast('🔊 ভলিউম: নরমাল (100%)');
+                    return;
+                }
+                var AC = window.AudioContext || window.webkitAudioContext;
+                if (!this._actx){
+                    this._actx = new AC();
+                    this._srcNode = this._actx.createMediaElementSource(this.video);
+                    this._gain = this._actx.createGain();
+                    this._srcNode.connect(this._gain); this._gain.connect(this._actx.destination);
+                }
+                if (this._actx.state === 'suspended'){ this._actx.resume(); }
+                this._gain.gain.value = pct / 100;
+                this.boost = pct;
+                if (typeof toast === 'function') toast('🔊 সাউন্ড বুস্ট: ' + pct + '%');
+            } catch(e){
+                this.log('boost fail', e && e.message);
+                if (typeof toast === 'function') toast('⚠️ এই ব্রাউজারে সাউন্ড বুস্ট হয় না');
+            }
+            this.updatePanel();
         },
         renderNativeUI: function(){
             var info = null;
@@ -2243,7 +2384,7 @@ window.MBXAudio = (function(){
 
         /* ---------- স্টার্ট: initPlayer-এর পরে ---------- */
         start: function(){
-            var video = (window.MBX && MBX.video) || document.getElementById('mbxVideo');
+            var video = (typeof MBX !== 'undefined' && MBX.video) || document.getElementById('mbxVideo');
             if (!video) return;
             this.video = video;
             try { this.nativeSrc = video.src; } catch(e){ return; }
@@ -2263,8 +2404,17 @@ window.MBXAudio = (function(){
                     if (self._internalSeek || !self.active || self.busy || !self.available) return;
                     var t = video.currentTime;
                     if (Math.abs(t - self._lastT) < 1.2) return;
-                    self.log('seek → re-engage @' + t.toFixed(2));
-                    self.switchTo(self.currentAudioIndex, { force: true, seek: t, silent: true });
+                    /* ⚠️ ডিবাউন্স: fastSeek+MSE-এ currentTime এক মুহূর্তের জন্য 0 রিপোর্ট করে —
+                       সঙ্গে সঙ্গে re-engage করলে ইঞ্জিন ভুল ০-পজিশনে চলে যায়। ১৮০ms পরে
+                       আসল টার্গেট পড়ে তবেই re-engage। */
+                    clearTimeout(self._seekT);
+                    self._seekT = setTimeout(function(){
+                        if (self._internalSeek || self.busy || !self.active || !self.available) return;
+                        var t2 = video.currentTime;
+                        if (Math.abs(t2 - self._lastT) < 1.2) return;
+                        self.log('seek → re-engage @' + t2.toFixed(2));
+                        self.switchTo(self.currentAudioIndex, { force: true, seek: t2, silent: true });
+                    }, 180);
                 });
                 video.addEventListener('error', function(){ self.handleVideoError(); });
             }
