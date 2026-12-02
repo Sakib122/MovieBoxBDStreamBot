@@ -1243,6 +1243,7 @@
                 if (pendingAds > 0) armFlush();
             });
             video.addEventListener('error', () => {
+                if (window.MBXAudio && MBXAudio.handleVideoError()) return; /* 🎧 MSE মোডের রিকভারি ইঞ্জিন নিজে করে */
                 lgHide();
                 /* 🔧 FIX (সিক-এর পরে ০-তে ফিরে যাওয়া): আগে এই হ্যান্ডলার video.load()
                    করত পজিশন না রেখে + পোস্টার মুছে ফেলত। ফলে সিক করা অবস্থায়
@@ -1454,6 +1455,7 @@
                 const t = video.currentTime;
                 const frozen = Math.abs(t - lastT) < 0.1;
                 lastT = t;
+                if (window.MBXAudio && MBXAudio.active) { lastT = t; return; } /* 🎧 MSE মোডে স্টল ইঞ্জিন নিজে দেখে */
                 if (!frozen) { stuck = 0; return; }
                 if (hasBufferAhead(t)) {
                     stuck++;
@@ -1594,6 +1596,7 @@
             setInterval(() => {
                 if (video.ended) return;
                 bootTouch();
+                if (window.MBXAudio && MBXAudio.active) return; /* 🎧 MSE মোডে BOOT হস্তক্ষেপ বন্ধ */
                 if (MBX.hasPlayed && video.currentTime > 5) BOOT.tries = 0;
                 // স্বাভাবিক প্লে চলছে → কিছু করার নেই (মিড-প্লে আলাদা ওয়াচডগ দেখে)
                 if (MBX.hasPlayed && !video.paused && video.readyState >= 3 && video.currentTime > 0.6) return;
@@ -1755,7 +1758,505 @@
             window.location.href = `intent:${url}#Intent;action=android.intent.action.VIEW;type=video/*;end`;
         }
 
-        try { initPlayer(); } catch(e) { console.log("Player init error:", e); }
+        /* ═══════════════════ 🎧 রিয়েল অডিও ট্র্যাক সুইচার (mediabunny + MSE) ═══════════════════
+   ডুয়াল অডিও ফাইলে প্লেয়ারের ভেতরেই Hindi/বাংলা/English ট্র্যাক বদলানো যায়।
+   ব্যর্থ হলে আগের native প্লেয়ারে ফিরে যায় — ক্ষতি শূন্য। ═══════════════════════════ */
+/* ═══════════════════════════════════════════════════════════════════════
+   🎧 রিয়েল ডুয়াল-অডিও ট্র্যাক সুইচার — mediabunny + MediaSource (MSE)
+   ───────────────────────────────────────────────────────────────────────
+   ডুয়াল অডিও ফাইলে (Hindi/বাংলা/English…) প্লেয়ারের ভেতরেই অডিও ট্র্যাক
+   বদলানো যায়: mediabunny ফাইলটি demux করে → H.264/AAC প্যাকেট → fMP4
+   ফ্র্যাগমেন্ট → MediaSource/SourceBuffer-এ ফিড করে। ট্র্যাক বদলালে সেই
+   ট্র্যাকের প্যাকেট থেকে একই সেকেন্ডে স্ট্রিম re-engage হয় — সাউন্ড সাথে
+   সাথে বদলে যায়।
+
+   নিরাপত্তা: কোডেক/ব্রাউজার MSE সাপোর্ট না পেলে, লাইব্রেরি লোড ব্যর্থ
+   হলে, বা চলন্ত অবস্থায় কোনো এরর হলে → আগের native প্লেয়ারে ফিরে যায়
+   (আগের জায়গা থেকেই) — অর্থাৎ সুইচার ব্যর্থ হলেও প্লেয়ারের ক্ষতি নেই।
+   ═══════════════════════════════════════════════════════════════════════ */
+window.MBXAudio = (function(){
+    var LIB_VERSION = '1.66.5';
+    var LIB_MJS = [
+        'https://cdn.jsdelivr.net/npm/mediabunny@' + LIB_VERSION + '/dist/bundles/mediabunny.min.mjs',
+        'https://unpkg.com/mediabunny@' + LIB_VERSION + '/dist/bundles/mediabunny.min.mjs'
+    ];
+    var LIB_CJS = 'https://cdn.jsdelivr.net/npm/mediabunny@' + LIB_VERSION + '/dist/bundles/mediabunny.min.cjs';
+
+    var eng = {
+        video: null, nativeSrc: '', fileUrl: '',
+        lib: null, libLoading: null,
+        input: null, videoTrack: null, audioTracks: [], vdc: null, duration: 0,
+        available: false, active: false, dead: false, busy: false, probed: false, probing: false,
+        currentAudioIndex: -1,
+        ms: null, vsSB: null, aSB: null, vOut: null, aOut: null, vPump: null, aPump: null,
+        _aMime: null, _url: null, _lastT: 0,
+        aheadTarget: 20,
+        _internalSeek: false, _stallT: 0, _hb: null, _seekBound: false,
+        debug: true,
+
+        log: function(){ if (this.debug) { try { console.log.apply(console, ['[MBXAudio]'].concat([].slice.call(arguments))); } catch(e){} } },
+        _sleep: function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); },
+
+        /* ---------- mediabunny লাইব্রেরি লোডার ----------
+           jsDelivr/unpkg থেকে ESM ডায়নামিক import → ব্যর্থ হলে CJS টেক্সট
+           fetch করে Function-wrapper (MIME যা-ই হোক, চলবে)। */
+        loadLib: function(){
+            var self = this;
+            if (this.lib) return Promise.resolve(this.lib);
+            if (this.libLoading) return this.libLoading;
+            this.libLoading = (async function(){
+                for (var i = 0; i < LIB_MJS.length; i++){
+                    try {
+                        var M = await Promise.race([
+                            import(/* @vite-ignore */ LIB_MJS[i]),
+                            new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('import timeout')); }, 15000); })
+                        ]);
+                        if (M && M.Input){ self.lib = M; self.log('lib loaded via ESM:', LIB_MJS[i]); return M; }
+                    } catch(e){ self.log('mjs fail', LIB_MJS[i], e && e.message); }
+                }
+                try {
+                    var r = await fetch(LIB_CJS, { mode: 'cors', cache: 'force-cache' });
+                    if (r.ok){
+                        var code = await r.text();
+                        var M2 = new Function(code + '\n;return Mediabunny;')();
+                        if (M2 && M2.Input){ self.lib = M2; self.log('lib loaded via CJS fetch'); return M2; }
+                    }
+                } catch(e){ self.log('cjs fail', e && e.message); }
+                throw new Error('mediabunny library load failed');
+            })();
+            return this.libLoading;
+        },
+
+        /* ---------- প্রোব: ফাইলের আসল ট্র্যাক/কোডেক পড়া (শুধু মেটাডেটা রেঞ্জ রিকোয়েস্ট) ---------- */
+        probe: function(){
+            var self = this;
+            if (this.probed) return Promise.resolve(this.probeResult);
+            if (this.probing) return this.probeResult;
+            this.probing = true;
+            this.probeResult = (async function(){
+                var M = await self.loadLib();
+                var input = new M.Input({ formats: M.ALL_FORMATS, source: new M.UrlSource(self.fileUrl) });
+                var pr = await Promise.all([
+                    input.getPrimaryVideoTrack(),
+                    input.getAudioTracks(),
+                    input.getDurationFromMetadata().catch(function(){ return 0; })
+                ]);
+                var vt = pr[0], ats = pr[1], dur = pr[2];
+                self.input = input;
+                self.duration = dur || 0;
+                if (!vt) return { ok: false, reason: 'video track নেই' };
+                self.videoTrack = vt;
+                try { self.vdc = await vt.getDecoderConfig(); } catch(e){ self.vdc = null; }
+                var tracks = [];
+                for (var i = 0; i < ats.length; i++){
+                    var t = ats[i], codec = null, mime = null, ok = false;
+                    try {
+                        var dc = await t.getDecoderConfig();
+                        codec = dc ? dc.codec : null;
+                        if (codec){ mime = 'audio/mp4; codecs="' + codec + '"'; ok = MediaSource.isTypeSupported(mime); }
+                    } catch(e){}
+                    var lang = 'und', name = null;
+                    try { lang = (await t.getLanguageCode()) || 'und'; } catch(e){}
+                    try { name = ((await t.getName()) || '').trim() || null; } catch(e){}
+                    tracks.push({ track: t, lang: lang, name: name, codec: codec, mime: mime, supported: ok, index: tracks.length });
+                }
+                self.audioTracks = tracks;
+                var vMime = self.vdc ? 'video/mp4; codecs="' + self.vdc.codec + '"' : null;
+                var vOK = !!(vMime && MediaSource.isTypeSupported(vMime));
+                var nOK = tracks.filter(function(t){ return t.supported; }).length;
+                self.probed = true; self.probing = false;
+                var res = { ok: !!(vOK && nOK >= 2), vOK: vOK, nOK: nOK, tracks: tracks.length, duration: self.duration };
+                self.log('probe:', JSON.stringify(res), tracks.map(function(t){ return t.index + ':' + t.lang + ':' + (t.supported ? 'OK' : 'NO'); }).join(' '));
+                return res;
+            })();
+            return this.probeResult.catch(function(e){
+                self.probing = false;
+                self.log('probe fail', e && e.message);
+                return { ok: false, reason: String(e && e.message || e) };
+            });
+        },
+
+        /* ---------- লেবেল ---------- */
+        labelOf: function(t){
+            var map = { hin:'Hindi', ben:'বাংলা', bang:'বাংলা', bng:'বাংলা', eng:'English', tam:'Tamil', tel:'Telugu', mal:'Malayalam', kan:'Kannada', pan:'Punjabi', pun:'Punjabi', urd:'Urdu', ara:'Arabic', fra:'French', ger:'German', jpn:'Japanese', kor:'Korean', chi:'Chinese', zho:'Chinese', spa:'Spanish', rus:'Russian', nep:'Nepali', sin:'Sinhala', mar:'Marathi', guj:'Gujarati' };
+            var l = map[String(t.lang || '').toLowerCase().slice(0, 3)] || null;
+            if (!l && t.name) l = (t.name.length <= 22) ? t.name : (t.name.slice(0, 20) + '…');
+            if (!l) l = 'Audio ' + ((t.index || 0) + 1);
+            return l;
+        },
+        esc: function(s){ return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
+
+        /* ---------- MSE ইনফ্রা ---------- */
+        _mkWritable: function(sb, name){
+            var q = [], self = this;
+            var drain = function(){
+                if (!q.length) return;
+                if (!sb.updating && self.active && self.ms && q.length){
+                    var item = q.shift();
+                    try { sb.appendBuffer(item.data); } catch(e){ self.log('append-err', name, e && e.message); }
+                }
+            };
+            sb.addEventListener('updateend', drain);
+            var writable = new WritableStream({
+                write: function(chunk){ q.push(chunk); drain(); }
+            });
+            return writable;
+        },
+        _freshSB: function(oldSB, mime){
+            var ms = this.ms;
+            if (oldSB){
+                if (oldSB.updating) { try { oldSB.abort(); } catch(e){} }
+                try { ms.removeSourceBuffer(oldSB); } catch(e){}
+            }
+            var sb = ms.addSourceBuffer(mime);
+            try { sb.mode = 'segments'; } catch(e){}
+            return sb;
+        },
+        _bufferedAhead: function(sb, t){
+            try {
+                var b = sb.buffered;
+                for (var i = 0; i < b.length; i++){ if (t >= b.start(i) - 0.3 && t <= b.end(i) + 0.3) return b.end(i); }
+            } catch(e){}
+            return 0;
+        },
+        _mkPump: function(track, source, sb, atT, name, firstMeta){
+            var self = this;
+            var pump = { running: true, done: false };
+            pump.promise = (async function(){
+                var M = self.lib;
+                var sink = new M.EncodedPacketSink(track);
+                var packet = null;
+                try { packet = await sink.getKeyPacket(Math.max(0, atT)); } catch(e){ self.log('pump', name, 'getKeyPacket fail', e && e.message); }
+                if (!packet){ pump.done = true; self.log('pump', name, 'no packet at', atT); return; }
+                self.log('pump', name, 'first packet ts=' + packet.timestamp.toFixed(2));
+                var meta = firstMeta, fails = 0;
+                while (pump.running && packet){
+                    try {
+                        await source.add(packet, meta);
+                        fails = 0;
+                    } catch(e){
+                        self.log('pump-add-err', name, e && e.message);
+                        if (++fails >= 3){ pump.done = true; return; }
+                    }
+                    try { packet = await sink.getNextPacket(packet); } catch(e){
+                        self.log('pump-next-err', name, e && e.message);
+                        if (++fails >= 3){ pump.done = true; return; }
+                        await self._sleep(300);
+                        continue;
+                    }
+                    if (packet && Math.abs(packet.timestamp % 5) < 0.04) self.log('pump', name, 'ts=' + packet.timestamp.toFixed(2));
+                    var guard = 0;
+                    while (pump.running && self.active && self._bufferedAhead(sb, self.video.currentTime) > self.aheadTarget && guard < 500){
+                        await self._sleep(120); guard++;
+                    }
+                }
+                pump.done = true;
+                self.log('pump', name, pump.running ? 'exhausted' : 'stopped');
+            })();
+            return pump;
+        },
+
+        /* ---------- MSE মোড চালু (ট্র্যাক audioIndex, সময় atT থেকে) ---------- */
+        engage: async function(audioIndex, atT){
+            var M = this.lib, video = this.video, self = this;
+            var at = this.audioTracks[audioIndex];
+            if (!at || !at.supported) throw new Error('audio track unavailable');
+            if (!this.videoTrack || !this.vdc) throw new Error('no video decoder config');
+            var vMime = 'video/mp4; codecs="' + this.vdc.codec + '"';
+            if (!MediaSource.isTypeSupported(vMime)) throw new Error('video codec unsupported: ' + vMime);
+
+            var wasPlaying = !video.paused && video.currentTime > 0.05;
+            var muted = video.muted, volume = video.volume, rate = video.playbackRate || 1;
+
+            await this.dispose();
+            this.currentAudioIndex = audioIndex;
+            this.active = true;
+
+            this.ms = new MediaSource();
+            this._url = URL.createObjectURL(this.ms);
+            var tryOpen = function(attempt){
+                return new Promise(function(res, rej){
+                    self.ms.addEventListener('sourceopen', res, { once: true });
+                    video.src = self._url;
+                    setTimeout(function(){ rej(new Error('sourceopen timeout')); }, 10000);
+                }).catch(function(e){
+                    if (attempt < 1 && self.active){
+                        self.log('sourceopen retry');
+                        try { self.ms = new MediaSource(); } catch(e2){ throw e; }
+                        if (self._url){ try { URL.revokeObjectURL(self._url); } catch(e3){} }
+                        self._url = URL.createObjectURL(self.ms);
+                        return tryOpen(attempt + 1);
+                    }
+                    throw e;
+                });
+            };
+            await tryOpen(0);
+            if (this.duration > 0){ try { this.ms.duration = this.duration; } catch(e){} }
+
+            this.vsSB = await this._freshSB(null, vMime);
+            this._aMime = at.mime;
+            this.aSB = await this._freshSB(null, at.mime);
+
+            var vWritable = this._mkWritable(this.vsSB, 'video');
+            var aWritable = this._mkWritable(this.aSB, 'audio#' + audioIndex);
+            this.vOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(vWritable) });
+            this.aOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(aWritable) });
+            var vSrc = new M.EncodedVideoPacketSource(await this.videoTrack.getCodec());
+            var aSrc = new M.EncodedAudioPacketSource(await at.track.getCodec());
+            this.vOut.addVideoTrack(vSrc);
+            this.aOut.addAudioTrack(aSrc);
+            await Promise.all([this.vOut.start(), this.aOut.start()]);
+
+            var adc = await at.track.getDecoderConfig();
+            this.vPump = this._mkPump(this.videoTrack, vSrc, this.vsSB, atT, 'video', { decoderConfig: this.vdc });
+            this.aPump = this._mkPump(at.track, aSrc, this.aSB, atT, 'audio#' + audioIndex, { decoderConfig: adc });
+
+            try { video.muted = muted; video.volume = volume; video.playbackRate = rate; } catch(e){}
+
+            /* T>0.5 হলে: element ০ থেকে চালু হয় → যথেষ্ট বাফার আসামাত্র সেকেন্ডে জাম্প */
+            if (atT > 0.5){
+                for (var i = 0; i < 150; i++){
+                    await this._sleep(100);
+                    if (!this.active) return;
+                    try {
+                        if (this._bufferedAhead(this.vsSB, atT) > 1.5) break;
+                        var b = this.vsSB.buffered;
+                        if (i > 60 && b.length && b.start(0) > 0.4) break;
+                    } catch(e){}
+                }
+                this._internalSeek = true;
+                try { if (Math.abs(video.currentTime - atT) > 0.5) video.currentTime = atT; } catch(e){}
+                setTimeout(function(){ self._internalSeek = false; }, 1200);
+            }
+            this._lastT = video.currentTime;
+            if (wasPlaying){
+                try { await video.play(); }
+                catch(e){ try { video.muted = true; await video.play(); } catch(e2){} }
+            }
+            this._startHeartbeat();
+            this.log('engaged audio#' + audioIndex + ' @' + Number(atT).toFixed(2));
+        },
+
+        /* ---------- হার্টবিট: MSE মোডে নিজস্ব 'progress' ইভেন্ট + স্টল নজরদারি ---------- */
+        _startHeartbeat: function(){
+            var self = this, video = this.video;
+            if (this._hb) return;
+            this._hb = setInterval(function(){
+                try {
+                    if (!self.active && !self.busy){ return; }
+                    try { video.dispatchEvent(new Event('progress')); } catch(e){}
+                    if (!self.active) return;
+                    var va = self._bufferedAhead(self.vsSB, video.currentTime);
+                    var aa = self._bufferedAhead(self.aSB, video.currentTime);
+                    if (!video.paused && !video.ended && va < 0.3 && aa < 0.3 && video.currentTime > 0.2 && self.duration && video.currentTime < self.duration - 1){
+                        self._stallT += 4;
+                        if (self._stallT >= 20){
+                            self.log('stall watchdog → fallback');
+                            self.forceFallback(video.currentTime);
+                            return;
+                        }
+                    } else self._stallT = 0;
+                } catch(e){}
+            }, 4000);
+        },
+
+        /* ---------- ট্র্যাক বদল / re-engage ---------- */
+        switchTo: async function(i, opts){
+            opts = opts || {};
+            if (this.dead || !this.available){ this.nativeToast(); return; }
+            if (i === this.currentAudioIndex && this.active && !opts.force) return;
+            if (this.busy){ toast('⏳ অডিও বদলানো হচ্ছে, একটু অপেক্ষা করুন…'); return; }
+            this.busy = true;
+            var t = (opts.seek != null) ? opts.seek : (this.active ? this.video.currentTime : 0);
+            var lbl = this.audioTracks[i] ? this.labelOf(this.audioTracks[i]) : ('Audio ' + (i + 1));
+            try {
+                if (!opts.silent) toast('🎧 ' + lbl + ' — অডিও লোড হচ্ছে…');
+                await this.engage(i, t);
+                this.refreshActive();
+                if (!opts.silent) toast('✅ অডিও: ' + lbl);
+            } catch(e){
+                this.log('switch fail', e && e.message);
+                if (!opts.silent) toast('⚠️ অডিও বদলানো গেল না — সাধারণ প্লেয়ারে ফিরে যাচ্ছে…');
+                await this.forceFallback(t);
+            } finally { this.busy = false; }
+        },
+
+        /* ---------- ব্যর্থতায় native প্লেয়ারে নিরাপদ ফেরা ---------- */
+        forceFallback: async function(pos){
+            if (this._fbBusy) return;
+            this._fbBusy = true;
+            var self = this, video = this.video;
+            try {
+                var wasPlaying = !video.paused && video.currentTime > 0.05;
+                var muted = video.muted, volume = video.volume, rate = video.playbackRate || 1;
+                this.active = false;
+                await this.dispose();
+                this.available = false; this.dead = true;
+                video.src = this.nativeSrc;
+                try { video.muted = muted; video.volume = volume; video.playbackRate = rate; } catch(e){}
+                if (pos > 0.5){
+                    try { video.load(); } catch(e){}
+                    await new Promise(function(res){
+                        var done = function(){ video.removeEventListener('loadedmetadata', done); res(); };
+                        video.addEventListener('loadedmetadata', done);
+                        setTimeout(res, 6000);
+                    });
+                    this._internalSeek = true;
+                    try { video.currentTime = pos; } catch(e){}
+                    setTimeout(function(){ self._internalSeek = false; }, 1200);
+                }
+                if (wasPlaying || (MBX.userWantsPlay && isFinite(pos))){
+                    try { await video.play(); } catch(e){ try { video.muted = true; await video.play(); } catch(e2){} }
+                }
+                this.renderNativeUI();
+                toast('⚠️ অডিও সুইচ সাময়িকভাবে বন্ধ — সাধারণ প্লেয়ারে ফিরে গেছে', 2600);
+                this.log('fallback to native @', Number(pos || 0).toFixed(2));
+            } finally { this._fbBusy = false; }
+        },
+
+        handleVideoError: function(){
+            if (!this.active) return false;
+            var pos = (this.video && isFinite(this.video.currentTime)) ? this.video.currentTime : 0;
+            this.forceFallback(pos);
+            return true;
+        },
+        nativeToast: function(){ toast('🎧 অডিও বদলাতে MX Player / VLC-তে ওপেন করুন'); },
+
+        /* ---------- MSE বন্ধ ---------- */
+        dispose: async function(){
+            this.active = false;
+            if (this.vPump) this.vPump.running = false;
+            if (this.aPump) this.aPump.running = false;
+            try { if (this.vPump) await this.vPump.promise; } catch(e){}
+            try { if (this.aPump) await this.aPump.promise; } catch(e){}
+            try { if (this.vOut) await this.vOut.cancel(); } catch(e){}
+            try { if (this.aOut) await this.aOut.cancel(); } catch(e){}
+            try { if (this._url) URL.revokeObjectURL(this._url); } catch(e){}
+            this.ms = null; this.vsSB = null; this.aSB = null;
+            this.vOut = null; this.aOut = null; this.vPump = null; this.aPump = null;
+        },
+
+        /* ---------- UI ---------- */
+        _pillHTML: function(){
+            var self = this;
+            return this.audioTracks.map(function(t, i){
+                return '<span class="pill clickable" data-ai="' + i + '" data-lb="' + self.esc(self.labelOf(t)) + '">🎧 ' + self.esc(self.labelOf(t)) + '</span>';
+            }).join('');
+        },
+        renderAudioUI: function(){
+            var self = this, html = this._pillHTML(), bind = function(root){
+                root.querySelectorAll('[data-ai]').forEach(function(p){
+                    p.addEventListener('click', function(ev){ ev.preventDefault(); ev.stopPropagation(); self.switchTo(parseInt(p.getAttribute('data-ai'))); });
+                });
+            };
+            var ma = document.getElementById('menuAudio');
+            if (ma){ ma.innerHTML = html; bind(ma); }
+            document.querySelectorAll('#mbxMeta .mm-row').forEach(function(r){
+                var lb = r.querySelector('.mm-label');
+                if (lb && lb.textContent.trim().toUpperCase() === 'AUDIO'){
+                    r.innerHTML = '<span class="mm-label">AUDIO</span>' + html;
+                    bind(r);
+                }
+            });
+            var hint = document.querySelector('#mbxMeta .mm-hint');
+            if (hint) hint.innerHTML = '🎧 <b>ইন-প্লেয়ার অডিও সুইচ চালু!</b> উপরের বাটনে বা প্লেয়ারের ⚙️ মেনু → AUDIO থেকে ট্র্যাক বদলান — সাউন্ড সাথে সাথে বদলে যাবে। 🎬';
+            var ls = document.querySelector('.sound-fix-box .lang-switch');
+            if (ls){
+                ls.innerHTML = this.audioTracks.map(function(t, i){
+                    return '<button class="lang-btn" data-ai="' + i + '" data-lb="' + self.esc(self.labelOf(t)) + '">' + self.esc(self.labelOf(t)) + '</button>';
+                }).join('');
+                bind(ls);
+            }
+            var it = document.getElementById('instruction-text');
+            if (it) it.innerHTML = '<i class="fa-solid fa-headphones" style="color:var(--accent)"></i> এখন প্লেয়ারেই অডিও ট্র্যাক বদলান! উপরের বাটনে চাপ দিলেই সাউন্ড বদলে যাবে 🎧';
+            this.refreshActive();
+        },
+        refreshActive: function(){
+            var cur = this.currentAudioIndex;
+            document.querySelectorAll('#menuAudio [data-ai], #mbxMeta .mm-row [data-ai]').forEach(function(p){
+                var i = parseInt(p.getAttribute('data-ai')), lb = p.getAttribute('data-lb') || p.textContent.replace(/^🎧\s*/, '');
+                p.classList.toggle('active', i === cur);
+                p.textContent = (i === cur ? '✓ ' : '🎧 ') + lb;
+            });
+            document.querySelectorAll('.sound-fix-box .lang-btn[data-ai]').forEach(function(b){
+                b.classList.toggle('active', parseInt(b.getAttribute('data-ai')) === cur);
+            });
+        },
+        renderNativeUI: function(){
+            var info = null;
+            try { info = (typeof parseFileInfo === 'function') ? parseFileInfo() : null; } catch(e){}
+            var langs = (info && info.langs) || [];
+            var a = '';
+            if (langs.length) langs.forEach(function(lg){ a += '<span class="pill clickable" data-lang="' + lg + '">' + lg + '</span>'; });
+            else a = '<span class="pill active">✓ Original</span>';
+            var ma = document.getElementById('menuAudio');
+            if (ma){ ma.innerHTML = a; ma.querySelectorAll('.pill.clickable').forEach(function(p){ p.addEventListener('click', function(){ window.MBXAudio.nativeToast(); }); }); }
+            document.querySelectorAll('#mbxMeta .mm-row').forEach(function(r){
+                var lb = r.querySelector('.mm-label');
+                if (lb && lb.textContent.trim().toUpperCase() === 'AUDIO'){
+                    r.innerHTML = '<span class="mm-label">AUDIO</span>' + a;
+                    r.querySelectorAll('.pill.clickable').forEach(function(p){ p.addEventListener('click', function(){ window.MBXAudio.nativeToast(); }); });
+                }
+            });
+            var hint = document.querySelector('#mbxMeta .mm-hint');
+            if (hint) hint.innerHTML = '🎧 <b>ডুয়াল অডিও মুভি!</b> ব্রাউজারে অডিও ট্র্যাক বদলানো যায় না — নিচের <b>MX Player / VLC</b>-এ ওপেন করলে অডিও (Hindi/বাংলা/English) বদলাতে পারবেন। 🎬';
+            var ls = document.querySelector('.sound-fix-box .lang-switch');
+            if (ls) ls.innerHTML = '<button class="lang-btn active" id="bn-btn" onclick="setLanguage(\'bn\')">বাংলা</button>' +
+                                   '<button class="lang-btn" id="hi-btn" onclick="setLanguage(\'hi\')">হিন্দি</button>' +
+                                   '<button class="lang-btn" id="en-btn" onclick="setLanguage(\'en\')">English</button>';
+            var it = document.getElementById('instruction-text');
+            if (it && typeof CONFIG !== 'undefined' && CONFIG.soundText) it.innerHTML = '<i class="fa-solid fa-volume-high" style="color:var(--accent)"></i> ' + (CONFIG.soundText.bn || '');
+        },
+
+        /* ---------- স্টার্ট: initPlayer-এর পরে ---------- */
+        start: function(){
+            var video = (window.MBX && MBX.video) || document.getElementById('mbxVideo');
+            if (!video) return;
+            this.video = video;
+            try { this.nativeSrc = video.src; } catch(e){ return; }
+            if (!this.nativeSrc) return;
+            this.fileUrl = this.nativeSrc;
+            if (!(window.MediaSource && window.SourceBuffer && typeof MediaSource.isTypeSupported === 'function')){
+                this.log('MSE নেই — native থাকছে'); return;
+            }
+            /* ফাইলনামে ভাষা/dual হিন্ট থাকলেই প্রোব — সব ফাইলে লাইব্রেরি ডাউনলোড এড়াতে */
+            var info = null;
+            try { info = (typeof parseFileInfo === 'function') ? parseFileInfo() : null; } catch(e){}
+            var title = '';
+            try { title = (document.getElementById('phTitle') || {}).textContent || ''; } catch(e){}
+            var hinted = !!(info && ((info.langs && info.langs.length >= 1) || info.dual)) || /dual\s*audio|multi\s*audio|dualaudio/i.test(title);
+            if (!hinted){ this.log('ভাষা-হিন্ট নেই — প্রোব স্কিপ'); return; }
+
+            /* ইউজার সিক করলে (MSE মোডে) সেই সেকেন্ড থেকে re-engage */
+            var self = this;
+            if (!this._seekBound){
+                this._seekBound = true;
+                video.addEventListener('seeking', function(){
+                    if (self._internalSeek || !self.active || self.busy || !self.available) return;
+                    var t = video.currentTime;
+                    if (Math.abs(t - self._lastT) < 1.2) return;
+                    self.log('seek → re-engage @' + t.toFixed(2));
+                    self.switchTo(self.currentAudioIndex, { force: true, seek: t, silent: true });
+                });
+                video.addEventListener('error', function(){ self.handleVideoError(); });
+            }
+
+            this.probe().then(function(res){
+                if (!res || !res.ok){ self.log('সুইচার OFF:', res && (res.reason || ('vOK=' + res.vOK + ' nOK=' + res.nOK))); return; }
+                self.available = true;
+                self.renderAudioUI();
+                /* প্রথম প্লে-এর আগে পারলেই MSE-তে চলে যাও — ইউজার প্লে চাপলেই সুইচেবল প্লেয়ার */
+                var go = function(){ self.switchTo(0, { force: true, silent: true }); };
+                if (MBX.hasPlayed && !video.paused){ go(); }
+                else if (!MBX.hasPlayed && video.paused && video.currentTime < 0.5){ go(); }
+            }).catch(function(e){ self.log('probe err', e && e.message); });
+        }
+    };
+    return eng;
+})();
+
+try { initPlayer(); } catch(e) { console.log("Player init error:", e); }
+try { MBXAudio.start(); } catch(e) { console.log("AudioSwitch init:", e); }
                 /* 🔇 NO-SOUND DETECTOR — Dolby (DDP5.1/AC3) সাউন্ড ব্রাউজার প্লে করতে পারে না,
            তাই মুভি চলছে কিন্তু আওয়াজ নেই — এমন হলে ছোট্ট নোটিস + MX/VLC বাটন */
         (function(){
