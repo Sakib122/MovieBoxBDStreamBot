@@ -793,12 +793,10 @@
                 tryBoost();
                 video.preload = 'auto';
                 if (!MBX.hasPlayed) {
-                    /* প্রথম প্লে: গেম দেখাও → ইউজারের ক্লিকেই সাউন্ড-পারমিশন নাও →
-                       প্রথম ফ্রেমে থামিয়ে বাফার জমাও → ১০০% → আবার চালু */
-                    MBX.prebuffer = true;
-                    MBX.hold = true;
-                    playBrandIntro();   /* 🎙️ MovieBoxBD ইন্ট্রো ভয়েস — লোডিং স্ক্রিনেই বাজবে */
-                    lgShow(video.currentTime, true);
+                    /* 🚫 সাপ-গেম/প্রি-বাফার হোল্ড বাদ (v4): প্লে চাপলেই সাথে সাথে মুভি */
+                    MBX.prebuffer = false;
+                    MBX.hold = false;
+                    playBrandIntro();   /* 🎙️ MovieBoxBD ইন্ট্রো ভয়েস */
                 }
                 const p = video.play();
                 if (p && p.catch) p.catch(() => {
@@ -1050,17 +1048,10 @@
                 }
             }
             function lgShow(targetSec, autoplayAfter){
-                /* ✅ সাপ-গেম ফেরত: আসল বাফার প্রগ্রেস দেখায় — ১০০% হলেই প্লে */
-                if (lg.on) return;
-                lg.on = true; lg.done = false;
-                lg.disp = Math.max(4, lg.floor || 4);
-                lg.target = (targetSec != null) ? targetSec : video.currentTime;
-                lg.wantPlay = !!autoplayAfter;
-                lg.stuckAt = 0; lg.last = 0;
-                lg.el.classList.add('show');
-                lgSnakeReset();
-                cancelAnimationFrame(lg.raf);
-                lg.raf = requestAnimationFrame(lgTick);
+                /* 🚫 সাপ-গেম বাদ (v4): বাফারিং স্ক্রিন নেই — সরাসরি প্লে।
+                   (ফাংশনটা রাখা হয়েছে যাতে অন্য কল-সাইট না ভাঙে) */
+                lg.on = false; lg.done = true; lg.wantPlay = false;
+                if (autoplayAfter && video.paused){ video.play().catch(function(){}); }
             }
             function lgHide(){
                 if (!lg.on) return;
@@ -1083,14 +1074,7 @@
                 try { video.pause(); } catch(e){}
             });
             function lgQueue(target, from){
-                clearTimeout(lg.pendT);
-                const far = Math.abs(target - from) > 20;
-                lg.pendT = setTimeout(() => {
-                    if (lg.on || video.paused) return;
-                    if (video.readyState >= 3 && !video.seeking) return;
-                    lgShow(target, wantPlayAfterSeek);
-                    wantPlayAfterSeek = false;
-                }, far ? 180 : 420);
+                /* 🚫 সাপ-গেম বাদ (v4) — সিক সরাসরি হয়; 'seeked'/'canplay'-এই প্লে ফিরে আসে */
             }
             function doSeek(t){
                 const from = video.currentTime;
@@ -1101,7 +1085,7 @@
                 t = Math.max(t, 0);
                 if (isFinite(video.duration) && video.duration > 1) t = Math.min(t, video.duration - 1);
                 try {
-                    if (video.fastSeek && Math.abs(t - video.currentTime) > 3) { video.fastSeek(t); }
+                    if (video.fastSeek && !(window.MBXAudio && MBXAudio.active) && Math.abs(t - video.currentTime) > 3) { video.fastSeek(t); } /* 🎧 MSE মোডে fastSeek নিষেধ */
                     else { video.currentTime = t; }
                 } catch(e){ try { video.currentTime = t; } catch(e2){} }
                 if (!video.paused) { wantPlayAfterSeek = true; setStatus('load'); lgQueue(t, from); }
@@ -1787,6 +1771,7 @@ window.MBXAudio = (function(){
         input: null, videoTrack: null, audioTracks: [], vdc: null, duration: 0,
         available: false, active: false, dead: false, busy: false, probed: false, probing: false,
         probeState: '', failReason: '', boost: 100, _actx: null, _gain: null, _srcNode: null,
+        _pendingSeekT: null,
         currentAudioIndex: -1,
         ms: null, vsSB: null, aSB: null, vOut: null, aOut: null, vPump: null, aPump: null,
         _aMime: null, _url: null, _lastT: 0,
@@ -2086,30 +2071,123 @@ window.MBXAudio = (function(){
         },
 
         /* ---------- ট্র্যাক বদল / re-engage ---------- */
+        /* ---------- 🎯 ExoPlayer-স্টাইল ইন-প্লেস সোয়াপ (v4) ----------
+           MediaSource + blob src + ভিডিও পাইপলাইন অছুৎ থাকে — শুধু অডিও
+           SourceBuffer/পাম্প বদলায়। ভিডিও এক ফ্রেমও থামে না, পজিশন প্রিজার্ভড। */
+        _stopAudioChain: async function(){
+            if (this.aPump){ this.aPump.running = false; }
+            try { if (this.aOut) await this.aOut.cancel(); } catch(e){}
+            try { if (this.aPump) await Promise.race([this.aPump.promise, this._sleep(1500)]); } catch(e){}
+            this.aOut = null; this.aPump = null;
+        },
+        _stopVideoChain: async function(){
+            if (this.vPump){ this.vPump.running = false; }
+            try { if (this.vOut) await this.vOut.cancel(); } catch(e){}
+            try { if (this.vPump) await Promise.race([this.vPump.promise, this._sleep(1500)]); } catch(e){}
+            this.vOut = null; this.vPump = null;
+        },
+        _inPlaceAudioSwap: async function(audioIndex, atT){
+            var M = this.lib, video = this.video;
+            var at = this.audioTracks[audioIndex];
+            if (!at || !at.supported) throw new Error('audio track unavailable');
+            var wasPlaying = !video.paused && video.currentTime > 0.05;
+            if (atT == null || !isFinite(atT)) atT = video.currentTime;
+            await this._stopAudioChain();
+            var sb = this.aSB;
+            if (!sb) throw new Error('audio SourceBuffer missing');
+            if (sb.updating){ try { sb.abort(); } catch(e){} }
+            /* পুরনো ট্র্যাকের প্রি-বাফার করা অডিও (playhead থেকে সামনে) সরাও —
+               নইলে ~৩০ সেকেন্ড পুরনো ভাষা বাজতে থাকে। অডিও-নিচের remove নিরাপদ
+               (ভিডিও-নিচের remove করলে Chrome MediaSource বন্ধ করে দেয়) */
+            try {
+                var len = sb.buffered.length;
+                if (len){
+                    var start = Math.max(0, atT - 0.1);
+                    var end = this.ms.duration || sb.buffered.end(len - 1);
+                    if (end > start){
+                        var rmDone = new Promise(function(res){ var h = function(){ sb.removeEventListener('updateend', h); res(); }; sb.addEventListener('updateend', h); setTimeout(res, 2000); });
+                        sb.remove(start, end);
+                        await rmDone;
+                    }
+                }
+            } catch(e){ this.log('audio clear fail', e && e.message); }
+            var aWritable = this._mkWritable(sb, 'audio#' + audioIndex);
+            this.aOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(aWritable) });
+            var aSrc = new M.EncodedAudioPacketSource(await at.track.getCodec());
+            this.aOut.addAudioTrack(aSrc);
+            await this.aOut.start();
+            var adc = await at.track.getDecoderConfig();
+            this.aPump = this._mkPump(at.track, aSrc, sb, atT, 'audio#' + audioIndex, { decoderConfig: adc });
+            /* নতুন অডিও SB-তে অল্প ডেটা এলেই যথেষ্ট — ভিডিও তখনও চলছে */
+            for (var i = 0; i < 30; i++){
+                if (!this.active) return;
+                if (this._bufferedAhead(sb, atT) > 0.4) break;
+                await this._sleep(100);
+            }
+            if (this._bufferedAhead(sb, atT) <= 0.05) throw new Error('swap append failed');
+            this.currentAudioIndex = audioIndex;
+            this._lastT = video.currentTime;
+            if (wasPlaying && video.paused){
+                try { await video.play(); } catch(e){ try { video.muted = true; await video.play(); } catch(e2){} }
+            }
+            this._startHeartbeat();
+            this.log('swapped-in audio#' + audioIndex + ' @' + Number(atT).toFixed(2) + ' (in-place, video untouched)');
+        },
         switchTo: async function(i, opts){
             opts = opts || {};
             if (this.dead || !this.available){ this.nativeToast(); return; }
-            if (i === this.currentAudioIndex && this.active && !opts.force) return;
-            if (this.busy){ toast('⏳ অডিও বদলানো হচ্ছে, একটু অপেক্ষা করুন…'); return; }
+            if (i === this.currentAudioIndex && this.active && !opts.force && opts.seek == null) return;
+            if (this.busy){
+                /* সুইচ চলাকালীন টানলে টার্গেট মনে রাখো — সুইচ শেষ হলে ওই জায়গায় যাবে */
+                if (opts.seek != null){ this._pendingSeekT = opts.seek; return; }
+                toast('⏳ অডিও বদলানো হচ্ছে, একটু অপেক্ষা করুন…'); return;
+            }
             this.busy = true;
             var t = (opts.seek != null) ? opts.seek : (this.active ? this.video.currentTime : 0);
             var lbl = this.audioTracks[i] ? this.labelOf(this.audioTracks[i]) : ('Audio ' + (i + 1));
             try {
-                if (!opts.silent) toast('🎧 ' + lbl + ' — অডিও লোড হচ্ছে…');
-                await this.engage(i, t);
+                if (!opts.silent) toast('🎧 ' + lbl + ' — সাথে সাথে বদলাচ্ছি…');
+                if (this.active && opts.seek == null){
+                    /* 🎯 ট্র্যাক বদল: ভিডিও চলতেই থাকে (ExoPlayer-স্টাইল), শুধু অডিও চেইন বদলায় */
+                    await this._inPlaceAudioSwap(i, t);
+                } else {
+                    /* সিক/প্রথম সুইচ: ফ্রেশ MSE রিবিল্ড — অবস্থান ফিরিয়ে দিয়ে সাথে সাথে প্লে */
+                    await this.engage(i, t);
+                }
                 this.refreshActive();
                 if (!opts.silent) toast('✅ অডিও: ' + lbl);
             } catch(e){
                 this.log('switch fail', e && e.message);
-                if (!opts.silent) toast('⚠️ অডিও বদলানো গেল না — সাধারণ প্লেয়ারে ফিরে যাচ্ছে…');
-                await this.forceFallback(t);
-            } finally { this.busy = false; }
+                /* ইন-প্লেস সোয়াপ ব্যর্থ হলে native-এ না গিয়ে আগে ফ্রেশ রিবিল্ড চেষ্টা */
+                if (this.active){
+                    try {
+                        await this.engage(this.currentAudioIndex, this.video.currentTime);
+                        this.refreshActive();
+                        if (!opts.silent) toast('✅ অডিও: ' + lbl);
+                    } catch(e2){
+                        this.log('rebuild fail', e2 && e2.message);
+                        if (!opts.silent) toast('⚠️ অডিও বদলানো গেল না — সাধারণ প্লেয়ারে ফিরে যাচ্ছে…');
+                        await this.forceFallback(t);
+                    }
+                } else {
+                    if (!opts.silent) toast('⚠️ অডিও বদলানো গেল না — সাধারণ প্লেয়ারে ফিরে যাচ্ছে…');
+                    await this.forceFallback(t);
+                }
+            } finally {
+                this.busy = false;
+                /* সুইচ চলাকালীন ইউজারের টানা সিক এখন এক্সিকিউট */
+                if (this._pendingSeekT != null){
+                    var pt = this._pendingSeekT; this._pendingSeekT = null;
+                    if (Math.abs(pt - this.video.currentTime) > 1.2) this.switchTo(this.currentAudioIndex, { seek: pt, silent: true });
+                }
+            }
         },
 
         /* ---------- ব্যর্থতায় native প্লেয়ারে নিরাপদ ফেরা ---------- */
         forceFallback: async function(pos){
             if (this._fbBusy) return;
             this._fbBusy = true;
+            try { this.log('fallback caller stack:', (new Error().stack.split('\n').slice(2, 5).map(function(s){ return s.trim().slice(0, 70); }).join(' || '))); } catch(e){}
             var self = this, video = this.video;
             try {
                 var wasPlaying = !video.paused && video.currentTime > 0.05;
@@ -2141,6 +2219,9 @@ window.MBXAudio = (function(){
 
         handleVideoError: function(){
             if (!this.active) return false;
+            /* সুইচ/সিক চলাকালীন ট্রানজিয়েন্ট error উপেক্ষা — সত্যি সমস্যা হলে
+               স্টল-ওয়াচডগ (হার্টবিট) পরে ধরবে */
+            if (this.busy || this._internalSeek){ this.log('transient error during switch/seek — ignored'); return true; }
             var pos = (this.video && isFinite(this.video.currentTime)) ? this.video.currentTime : 0;
             this.forceFallback(pos);
             return true;
@@ -2401,19 +2482,20 @@ window.MBXAudio = (function(){
             if (!this._seekBound){
                 this._seekBound = true;
                 video.addEventListener('seeking', function(){
-                    if (self._internalSeek || !self.active || self.busy || !self.available) return;
+                    if (self._internalSeek || !self.active || !self.available) return;
                     var t = video.currentTime;
                     if (Math.abs(t - self._lastT) < 1.2) return;
-                    /* ⚠️ ডিবাউন্স: fastSeek+MSE-এ currentTime এক মুহূর্তের জন্য 0 রিপোর্ট করে —
-                       সঙ্গে সঙ্গে re-engage করলে ইঞ্জিন ভুল ০-পজিশনে চলে যায়। ১৮০ms পরে
-                       আসল টার্গেট পড়ে তবেই re-engage। */
+                    /* ⚠️ ডিবাউন্স (busy হলেও): fastSeek-এ currentTime এক মুহূর্তের জন্য 0 রিপোর্ট
+                       করে — ট্রানজিয়েন্টটা পেন্ডিং-সিকে ঢুকলে ভুয়া ০-সিক হয়। ১৮০ms পরে আসল
+                       টার্গেট পড়ে তবেই সিক/পেন্ডিং-সিক। */
                     clearTimeout(self._seekT);
                     self._seekT = setTimeout(function(){
-                        if (self._internalSeek || self.busy || !self.active || !self.available) return;
+                        if (self._internalSeek || !self.active || !self.available) return;
+                        if (self.busy){ self._pendingSeekT = video.currentTime; return; } /* সুইচ চলছে — শেষ হলে ওই জায়গায় যাবে */
                         var t2 = video.currentTime;
                         if (Math.abs(t2 - self._lastT) < 1.2) return;
-                        self.log('seek → re-engage @' + t2.toFixed(2));
-                        self.switchTo(self.currentAudioIndex, { force: true, seek: t2, silent: true });
+                        self.log('seek → MSE re-seek @' + t2.toFixed(2));
+                        self.switchTo(self.currentAudioIndex, { seek: t2, silent: true });
                     }, 180);
                 });
                 video.addEventListener('error', function(){ self.handleVideoError(); });
