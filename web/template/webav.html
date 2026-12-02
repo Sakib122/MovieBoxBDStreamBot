@@ -540,7 +540,7 @@
                 '<div class="mm-row"><span class="mm-label">AUDIO</span>' + aP + '</div>' +
                 (info.dual ? '<div class="mm-hint">🎧 <b>ডুয়াল অডিও মুভি!</b> ব্রাউজারে অডিও ট্র্যাক বদলানো যায় না — নিচের <b>MX Player / VLC</b>-এ ওপেন করলে অডিও (Hindi/বাংলা/English) বদলাতে পারবেন। 🎬</div>' : '');
 
-            document.querySelectorAll('#mbxMeta .pill.clickable').forEach(p => p.addEventListener('click', () => toast('🎧 অডিও বদলাতে MX Player / VLC-তে ওপেন করুন')));
+            document.querySelectorAll('#mbxMeta .pill.clickable').forEach(p => p.addEventListener('click', () => (window.MBXAudio ? MBXAudio.nativeToast() : toast('🎧 অডিও বদলাতে MX Player / VLC-তে ওপেন করুন'))));
         }
         buildFileInfoUI();
 
@@ -579,7 +579,7 @@
             const speeds = [0.75, 1, 1.25, 1.5, 2];
             document.getElementById('menuSpeed').innerHTML = speeds.map(s => '<span class="pill clickable" data-speed="'+s+'">' + (s===1 ? '1x (Normal)' : s+'x') + '</span>').join('');
 
-            document.querySelectorAll('#menuAudio .pill.clickable').forEach(p => p.addEventListener('click', () => toast('🎧 অডিও বদলাতে MX Player / VLC-তে ওপেন করুন')));
+            document.querySelectorAll('#menuAudio .pill.clickable').forEach(p => p.addEventListener('click', () => (window.MBXAudio ? MBXAudio.nativeToast() : toast('🎧 অডিও বদলাতে MX Player / VLC-তে ওপেন করুন'))));
             document.querySelectorAll('#menuSpeed .pill').forEach(p => p.addEventListener('click', () => {
                 MBX.video.playbackRate = parseFloat(p.dataset.speed);
                 updateMenuActive(); toast('⏩ Speed: ' + p.dataset.speed + 'x');
@@ -1787,6 +1787,7 @@ window.MBXAudio = (function(){
         lib: null, libLoading: null,
         input: null, videoTrack: null, audioTracks: [], vdc: null, duration: 0,
         available: false, active: false, dead: false, busy: false, probed: false, probing: false,
+        probeState: '', failReason: '',
         currentAudioIndex: -1,
         ms: null, vsSB: null, aSB: null, vOut: null, aOut: null, vPump: null, aPump: null,
         _aMime: null, _url: null, _lastT: 0,
@@ -1827,13 +1828,16 @@ window.MBXAudio = (function(){
             return this.libLoading;
         },
 
-        /* ---------- প্রোব: ফাইলের আসল ট্র্যাক/কোডেক পড়া (শুধু মেটাডেটা রেঞ্জ রিকোয়েস্ট) ---------- */
+        /* ---------- প্রোব: ফাইলের আসল ট্র্যাক/কোডেক পড়া (শুধু মেটাডেটা রেঞ্জ রিকোয়েস্ট) ----------
+           probeState: pending → ok / single / novideo / codec / fail */
         probe: function(){
             var self = this;
             if (this.probed) return Promise.resolve(this.probeResult);
             if (this.probing) return this.probeResult;
             this.probing = true;
-            this.probeResult = (async function(){
+            this.probeState = 'pending';
+
+            var probeOnce = async function(){
                 var M = await self.loadLib();
                 var input = new M.Input({ formats: M.ALL_FORMATS, source: new M.UrlSource(self.fileUrl) });
                 var pr = await Promise.all([
@@ -1844,7 +1848,7 @@ window.MBXAudio = (function(){
                 var vt = pr[0], ats = pr[1], dur = pr[2];
                 self.input = input;
                 self.duration = dur || 0;
-                if (!vt) return { ok: false, reason: 'video track নেই' };
+                if (!vt) return { ok: false, state: 'novideo', reason: 'video track নেই' };
                 self.videoTrack = vt;
                 try { self.vdc = await vt.getDecoderConfig(); } catch(e){ self.vdc = null; }
                 var tracks = [];
@@ -1864,16 +1868,37 @@ window.MBXAudio = (function(){
                 var vMime = self.vdc ? 'video/mp4; codecs="' + self.vdc.codec + '"' : null;
                 var vOK = !!(vMime && MediaSource.isTypeSupported(vMime));
                 var nOK = tracks.filter(function(t){ return t.supported; }).length;
-                self.probed = true; self.probing = false;
-                var res = { ok: !!(vOK && nOK >= 2), vOK: vOK, nOK: nOK, tracks: tracks.length, duration: self.duration };
-                self.log('probe:', JSON.stringify(res), tracks.map(function(t){ return t.index + ':' + t.lang + ':' + (t.supported ? 'OK' : 'NO'); }).join(' '));
-                return res;
-            })();
-            return this.probeResult.catch(function(e){
-                self.probing = false;
-                self.log('probe fail', e && e.message);
-                return { ok: false, reason: String(e && e.message || e) };
-            });
+                self.probed = true;
+                var state = (vOK && nOK >= 2) ? 'ok' : (tracks.length < 2 ? 'single' : 'codec');
+                return { ok: state === 'ok', state: state, vOK: vOK, nOK: nOK, tracks: tracks.length, duration: self.duration,
+                         trackList: tracks.map(function(t){ return t.index + ':' + t.lang + ':' + (t.codec || '?') + ':' + (t.supported ? 'OK' : 'NO'); }).join(' ') };
+            };
+
+            var attempt = function(n){
+                return probeOnce().then(function(res){
+                    self.probeState = res.state || 'fail';
+                    self.probing = false;
+                    self.log('probe:', JSON.stringify(res));
+                    if (location.search.indexOf('audioDebug') >= 0){
+                        try {
+                            toast('🔎 audioDebug: ' + res.state + ' | tracks=' + (res.tracks || 0) + ' mseOK=' + (res.nOK || 0) + ' videoOK=' + (res.vOK ? 1 : 0) + (res.trackList ? ' | ' + res.trackList : '') + (res.reason ? ' | ' + res.reason : ''), 8000);
+                        } catch(e){}
+                    }
+                    return res;
+                }).catch(function(e){
+                    self.log('probe fail', e && e.message, n > 0 ? '— retry in 2.5s' : '');
+                    if (n > 0){
+                        return new Promise(function(r){ setTimeout(r, 2500); }).then(function(){ return attempt(n - 1); });
+                    }
+                    self.probing = false;
+                    self.probed = true;
+                    self.probeState = 'fail';
+                    self.failReason = String(e && e.message || e);
+                    return { ok: false, state: 'fail', reason: self.failReason };
+                });
+            };
+            this.probeResult = attempt(1); /* একবার অটো-রিট্রাই */
+            return this.probeResult;
         },
 
         /* ---------- লেবেল ---------- */
@@ -2120,7 +2145,15 @@ window.MBXAudio = (function(){
             this.forceFallback(pos);
             return true;
         },
-        nativeToast: function(){ toast('🎧 অডিও বদলাতে MX Player / VLC-তে ওপেন করুন'); },
+        nativeToast: function(){
+            /* কেন সুইচ হচ্ছে না — সেই কারণটাই ইউজারকে বলা যায় */
+            var s = this.probeState;
+            if (this.busy || (s === 'pending' && !this.probed)){ toast('🎧 অডিও ট্র্যাক পড়া হচ্ছে… একটু পরে আবার চাপুন'); return; }
+            if (s === 'single'){ toast('🎧 এই ফাইলে একটাই অডিও ট্র্যাক আছে — বদলানোর কিছু নেই'); return; }
+            if (s === 'codec'){ toast('⚠️ এই ফাইলের অডিও/ভিডিও ফরম্যাট ব্রাউজার সাপোর্ট করে না — MX/VLC-তে বদলান'); return; }
+            if (s === 'fail'){ toast('⚠️ অডিও ট্র্যাক পড়া যায়নি (' + (this.failReason || 'network') + ') — পেজ রিফ্রেশ করে আবার চাপুন'); return; }
+            toast('🎧 অডিও বদলাতে MX Player / VLC-তে ওপেন করুন');
+        },
 
         /* ---------- MSE বন্ধ ---------- */
         dispose: async function(){
@@ -2219,13 +2252,8 @@ window.MBXAudio = (function(){
             if (!(window.MediaSource && window.SourceBuffer && typeof MediaSource.isTypeSupported === 'function')){
                 this.log('MSE নেই — native থাকছে'); return;
             }
-            /* ফাইলনামে ভাষা/dual হিন্ট থাকলেই প্রোব — সব ফাইলে লাইব্রেরি ডাউনলোড এড়াতে */
-            var info = null;
-            try { info = (typeof parseFileInfo === 'function') ? parseFileInfo() : null; } catch(e){}
-            var title = '';
-            try { title = (document.getElementById('phTitle') || {}).textContent || ''; } catch(e){}
-            var hinted = !!(info && ((info.langs && info.langs.length >= 1) || info.dual)) || /dual\s*audio|multi\s*audio|dualaudio/i.test(title);
-            if (!hinted){ this.log('ভাষা-হিন্ট নেই — প্রোব স্কিপ'); return; }
+            /* 🎧 v2: সব ফাইল প্রোব হয় — ফাইলনাম যা-ই হোক, আসল ট্র্যাক মেটাডেটা থেকে বসে।
+               লাইব্রেরি CDN-ক্যাশ হয়, মেটাডেটা পড়া কয়েক রেঞ্জ-রিকোয়েস্ট — খরচ নগণ্য। */
 
             /* ইউজার সিক করলে (MSE মোডে) সেই সেকেন্ড থেকে re-engage */
             var self = this;
