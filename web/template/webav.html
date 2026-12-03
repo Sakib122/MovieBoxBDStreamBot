@@ -248,6 +248,7 @@
                         </div>
                         <div class="mbx-right">
                             <button class="mbx-btn" id="btnCC"><i class="fa-solid fa-closed-captioning"></i></button>
+                            <button class="mbx-btn" id="btnMAudio" title="অডিও ট্র্যাক বাছো"><i class="fa-solid fa-headphones"></i></button>
                             <button class="mbx-btn" id="btnSettings"><i class="fa-solid fa-gear"></i></button>
                             <button class="mbx-btn" id="btnFull"><i class="fa-solid fa-expand"></i></button>
                         </div>
@@ -388,8 +389,45 @@
             if (navigator.share) { try { await navigator.share({title, url: link}); } catch(e){} }
             else { navigator.clipboard.writeText(link); alert("Link Copied!"); }
         }
-        /* 🚫 পপআন্ডার বাদ — বাটনগুলো এখন শুধু নিজের কাজ করে; অ্যাড head-এর ad-network স্ক্রিপ্ট সামলায় */
-        function handlePopunder(btnId, callback){ if (callback) callback(); }
+        /* ============================================================
+           💰 SMART DIRECT-LINK ENGINE — user-friendly + CPM ম্যাক্স
+           CONFIG.directAds ×৫ আগে কোডে ছিল কিন্তু কখনো ফায়ারই হতো না (ডেড ইনভেন্টরি)।
+           এখন শুধু ইউজারের আসল ইন্টেন্ট-ক্লিকে (GET FILE / ডাউনলোড / MX-VLC-তে প্লে) চলে:
+           • ব্যাগ-রোটেশন: ৫ লিঙ্ক শাফল করে পালাক্রমে — পরপর একই লিঙ্ক/নেটওয়ার্ক আসে না
+           • ফ্রিকোয়েন্সি ক্যাপ: পরপর ২টা অ্যাডের মাঝে ন্যূনতম ৯০ সেকেন্ড
+           • সেশন ক্যাপ: ৩০ মিনিটে সর্বোচ্চ ৮ বার — ইউজার বিরক্ত হয় না
+           • প্রথম ইন্টেন্ট-ক্লিক সবসময় ফায়ার (সবচেয়ে হাই-ভ্যালু মোমেন্ট)
+           • অ্যাড নতুন ট্যাবে খুলে ব্যাকগ্রাউন্ডে চলে যায় (pop-under) — ইউজারের
+             আসল কাজ (ডাউনলোড/প্লে) সামনের ট্যাবেই নিরবচ্ছিন্ন চলতে থাকে
+        ============================================================ */
+        const AD_GAP_MS = 90 * 1000, AD_MAX_SESSION = 8, AD_SESS_RESET = 30 * 60 * 1000;
+        const AD_KEY = 'mbx_ad_state';
+        let _adBag = [];
+        function _adState(){ try { return JSON.parse(localStorage.getItem(AD_KEY)) || {}; } catch(e){ return {}; } }
+        function _adSave(st){ try { localStorage.setItem(AD_KEY, JSON.stringify(st)); } catch(e){} }
+        function nextDirectAd(){
+            if (!_adBag.length){
+                _adBag = (CONFIG.directAds || []).slice();
+                for (let i = _adBag.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [_adBag[i], _adBag[j]] = [_adBag[j], _adBag[i]]; }
+            }
+            return _adBag.pop();
+        }
+        function handlePopunder(btnId, callback){
+            try {
+                const st = _adState(), now = Date.now();
+                st.sess = (st.sess && st.sessT && (now - st.sessT) < AD_SESS_RESET) ? st.sess : 0;
+                st.sessT = now;
+                const gapOk = (now - (st.last || 0)) >= AD_GAP_MS;
+                const capOk = st.sess < AD_MAX_SESSION;
+                if (gapOk && capOk && CONFIG.directAds && CONFIG.directAds.length){
+                    st.last = now; st.sess = (st.sess || 0) + 1;
+                    _adSave(st);
+                    const w = window.open(nextDirectAd(), '_blank', 'noopener,noreferrer');
+                    if (w) { try { w.blur(); } catch(e){} try { window.focus(); } catch(e){} }
+                } else { _adSave(st); }
+            } catch(e){}
+            if (callback) callback();
+        }
 
         /* ============================================================
            💰 অ্যাড-নেটওয়ার্ক মোড: quge5.com স্ক্রিপ্ট (head-এ) নিজেই র‍্যান্ডম অ্যাড
@@ -630,6 +668,43 @@
             video.addEventListener('progress', () => { if (!MBX.posterPainted) setTimeout(paintPoster, 250); });
 
             buildMenu();
+
+            /* --- 🎧 অডিও ট্র্যাক বাছো (App-এর showAudioDialog-এর মতো ডেডিকেটেড বাটন) --- */
+            const btnMAudio = document.getElementById('btnMAudio');
+            if (btnMAudio) btnMAudio.addEventListener('click', (e) => {
+                e.preventDefault(); e.stopPropagation();
+                if (window.MBXAudio) MBXAudio.openPanel();
+            });
+
+            /* --- ⏱ রিজিউম (App-এর resume_pos হুবহু): আগে যেখানে থেমেছিলেন সেখান থেকেই চলবে --- */
+            const POS_KEY = 'mbx_pos_' + '{{ file_unique_id }}';
+            let lastPosSave = 0;
+            function savePos(){ try { if (video.duration > 0 && isFinite(video.currentTime) && video.currentTime > 1) localStorage.setItem(POS_KEY, String(video.currentTime)); } catch(e){} }
+            video.addEventListener('timeupdate', () => { const n = Date.now(); if (n - lastPosSave > 5000) { lastPosSave = n; savePos(); } });
+            video.addEventListener('pause', savePos);
+            video.addEventListener('pagehide', savePos);
+            window.addEventListener('pagehide', savePos);
+            video.addEventListener('ended', () => {
+                try { localStorage.removeItem(POS_KEY); } catch(e){}
+                /* 💰 ভিডিও শেষ = ন্যাচারাল ব্রেক — ক্যাপ-মানা হলে একটা ডিরেক্ট অ্যাড ফায়ার (ইউজারের কাজ শেষ, বিরক্তি নেই) */
+                setTimeout(() => handlePopunder('vid_end', null), 400);
+            });
+            try {
+                const sp = parseFloat(localStorage.getItem(POS_KEY));
+                if (sp && sp > 15) {
+                    MBX.resumeTo = sp;
+                    video.addEventListener('loadedmetadata', function mbxResume(){
+                        video.removeEventListener('loadedmetadata', mbxResume);
+                        try {
+                            const sv = parseFloat(localStorage.getItem(POS_KEY) || '0');
+                            if (sv > 15 && isFinite(video.duration) && video.duration > 0 && sv < video.duration - 20){
+                                video.currentTime = sv;
+                                toast('⏱ আগে যেখানে দেখছিলেন সেখান থেকে চালু হবে (' + fmtTime(sv) + ')');
+                            }
+                        } catch(e){}
+                    });
+                }
+            } catch(e){}
 
             /* --- UI show/hide --- */
             let hideTimer = null;
@@ -1746,7 +1821,10 @@ window.MBXAudio = (function(){
                 var vOK = !!(vMime && MediaSource.isTypeSupported(vMime));
                 var nOK = tracks.filter(function(t){ return t.supported; }).length;
                 self.probed = true;
-                var state = (vOK && nOK >= 2) ? 'ok' : (tracks.length < 2 ? 'single' : 'codec');
+                /* 🎧 App-এর ensureAudioCompat হুবহু: ব্রাউজারে অন্তত ১টা অডিও ট্র্যাক চললেই MSE
+                   চালু — ডিফল্ট ট্র্যাক না চললে bootTrack() সাপোর্টেড ট্র্যাকে অটো-সুইচ করে।
+                   (আগে nOK>=2 ছিল — ফলে অর্ধেক ডুয়াল-অডিও ফাইল ব্রাউজারে সাউন্ড ছাড়া পড়ত) */
+                var state = (vOK && nOK >= 1) ? 'ok' : (tracks.length < 2 ? 'single' : 'codec');
                 return { ok: state === 'ok', state: state, vOK: vOK, nOK: nOK, tracks: tracks.length, duration: self.duration,
                          trackList: tracks.map(function(t){ return t.index + ':' + t.lang + ':' + (t.codec || '?') + ':' + (t.supported ? 'OK' : 'NO'); }).join(' ') };
             };
@@ -1778,13 +1856,53 @@ window.MBXAudio = (function(){
             return this.probeResult;
         },
 
-        /* ---------- লেবেল ---------- */
+        /* ---------- লেবেল ----------
+           🎧 App-এর PlayerActivity.kt LANG_NAMES হুবহু (২ ও ৩ অক্ষরের কোড দুটোই)।
+           ভাষা না জানা গেলে "অডিও N"। ফাইলের ভেতরের রমরমা নাম/ক্রেডিট কখনোই দেখানো হয় না —
+           App-এর সেইম ডিজাইন রুল। */
         labelOf: function(t){
-            var map = { hin:'Hindi', ben:'বাংলা', bang:'বাংলা', bng:'বাংলা', eng:'English', tam:'Tamil', tel:'Telugu', mal:'Malayalam', kan:'Kannada', pan:'Punjabi', pun:'Punjabi', urd:'Urdu', ara:'Arabic', fra:'French', ger:'German', jpn:'Japanese', kor:'Korean', chi:'Chinese', zho:'Chinese', spa:'Spanish', rus:'Russian', nep:'Nepali', sin:'Sinhala', mar:'Marathi', guj:'Gujarati' };
-            var l = map[String(t.lang || '').toLowerCase().slice(0, 3)] || null;
-            if (!l && t.name) l = (t.name.length <= 22) ? t.name : (t.name.slice(0, 20) + '…');
-            if (!l) l = 'Audio ' + ((t.index || 0) + 1);
-            return l;
+            var LANG_NAMES = { hi:'Hindi', hin:'Hindi', bn:'Bangla', ben:'Bangla', bang:'Bangla',
+                ta:'Tamil', tam:'Tamil', te:'Telugu', tel:'Telugu', en:'English', eng:'English',
+                ml:'Malayalam', mal:'Malayalam', kn:'Kannada', kan:'Kannada', mr:'Marathi', mar:'Marathi',
+                pa:'Punjabi', pan:'Punjabi', ur:'Urdu', urd:'Urdu', gu:'Gujarati', guj:'Gujarati',
+                ko:'Korean', kor:'Korean', ja:'Japanese', jpn:'Japanese', zh:'Chinese', chi:'Chinese', zho:'Chinese',
+                th:'Thai', tha:'Thai', ar:'Arabic', ara:'Arabic', es:'Spanish', spa:'Spanish',
+                ne:'Nepali', nep:'Nepali', si:'Sinhala', sin:'Sinhala', fr:'French', fra:'French', fre:'French',
+                de:'German', deu:'German', ger:'German', ru:'Russian', rus:'Russian',
+                pt:'Portuguese', por:'Portuguese', id:'Indonesian', ind:'Indonesian', my:'Burmese', bur:'Burmese', mya:'Burmese' };
+            var code = String(t.lang || '').trim().toLowerCase();
+            var base = LANG_NAMES[code] || LANG_NAMES[code.split('-')[0]] || null;
+            if (!base) base = 'অডিও ' + ((t.index || 0) + 1);
+            return base;
+        },
+        /* 🎧 App-এর চ্যানেল লেবেল হুবহু */
+        chLabel: function(t){
+            var n = t.nCh;
+            return n === 1 ? 'মোনো' : n === 2 ? 'স্টেরিও' : n === 6 ? '5.1' : n === 8 ? '7.1' : null;
+        },
+        /* 🎧 App-এর audioRowLabel হুবহু: ভাষা • চ্যানেল • (এই ব্রাউজারে চলবে না) */
+        rowLabel: function(i){
+            var t = this.audioTracks[i]; if (!t) return 'অডিও ' + (i + 1);
+            var bits = [this.labelOf(t)];
+            var ch = this.chLabel(t); if (ch) bits.push(ch);
+            if (t.supported === false) bits.push('(এই ব্রাউজারে চলবে না)');
+            return bits.join('  •  ');
+        },
+        /* 🎧 App-এর ডায়ালগের মতো: একই নামের পরপর ট্র্যাকে "· ট্র্যাক 2" বসে */
+        labels: function(){
+            var seen = {}, out = [];
+            for (var i = 0; i < this.audioTracks.length; i++){
+                var l = this.rowLabel(i);
+                seen[l] = (seen[l] || 0) + 1;
+                out.push(seen[l] > 1 ? l + ' · ট্র্যাক ' + seen[l] : l);
+            }
+            return out;
+        },
+        /* 🎧 ensureAudioCompat (App-এর মতো): ডিফল্ট ট্র্যাক এই ব্রাউজারে না চললে
+           প্রথম সাপোর্টেড ট্র্যাকের ইনডেক্স; সব চললে ০ (অটো = ডিফল্ট) */
+        bootTrack: function(){
+            for (var i = 0; i < this.audioTracks.length; i++){ if (this.audioTracks[i].supported) return i; }
+            return 0;
         },
         esc: function(s){ return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); },
 
@@ -2080,6 +2198,12 @@ window.MBXAudio = (function(){
         switchTo: async function(i, opts){
             opts = opts || {};
             if (this.dead || !this.available){ this.nativeToast(); return; }
+            /* 🎧 App-এর ডায়ালগের "(এই ফোনে চলবে না)" মার্কারের ওয়েব-ভার্সন: এই ব্রাউজারে
+               না চলা ট্র্যাকে সুইচ করলে অডিও সারা ফাইলেই মরে যেত — তাই আগেই স্পষ্ট বার্তা */
+            if (this.audioTracks[i] && this.audioTracks[i].supported === false){
+                toast('⚠️ "' + this.rowLabel(i) + '" এই ব্রাউজারে চলবে না — অন্য ট্র্যাক বেছে নিন');
+                return;
+            }
             if (i === this.currentAudioIndex && this.active && !opts.force && opts.seek == null) return;
             if (this.busy){
                 /* সুইচ চলাকালীন টানলে টার্গেট মনে রাখো — সুইচ শেষ হলে ওই জায়গায় যাবে */
@@ -2088,7 +2212,7 @@ window.MBXAudio = (function(){
             }
             this.busy = true;
             var t = (opts.seek != null) ? opts.seek : (this.active ? this.video.currentTime : 0);
-            var lbl = this.audioTracks[i] ? this.labelOf(this.audioTracks[i]) : ('Audio ' + (i + 1));
+            var lbl = this.labels()[i] || ('অডিও ' + (i + 1));
             try {
                 if (!opts.silent) toast('🎧 ' + lbl + ' — সাথে সাথে বদলাচ্ছি…');
                 if (this.active && opts.seek == null){
@@ -2169,6 +2293,23 @@ window.MBXAudio = (function(){
                স্টল-ওয়াচডগ (হার্টবিট) পরে ধরবে */
             if (this.busy || this._internalSeek){ this.log('transient error during switch/seek — ignored'); return true; }
             var pos = (this.video && isFinite(this.video.currentTime)) ? this.video.currentTime : 0;
+            /* 🎧 tryAudioFallback (App-এর হুবহু): এরর হলে আগে অন্য সাপোর্টেড অডিও
+               ট্র্যাক চেষ্টা — সাউন্ড বাঁচে; না হলে native প্লেয়ারে নিরাপদ ফেরা */
+            var self = this, alt = -1;
+            for (var i = 0; i < this.audioTracks.length; i++){
+                if (i !== this.currentAudioIndex && this.audioTracks[i].supported){ alt = i; break; }
+            }
+            if (alt >= 0){
+                this.busy = true;
+                this.engage(alt, pos).then(function(){
+                    self.busy = false; self.refreshActive();
+                    toast('🔊 সাউন্ড অন্য অডিও ট্র্যাকে চালু করা হলো');
+                }).catch(function(){
+                    self.busy = false;
+                    self.forceFallback(pos);
+                });
+                return true;
+            }
             this.forceFallback(pos);
             return true;
         },
@@ -2207,9 +2348,11 @@ window.MBXAudio = (function(){
 
         /* ---------- UI ---------- */
         _pillHTML: function(){
-            var self = this;
+            var self = this, labels = this.labels();
             return this.audioTracks.map(function(t, i){
-                return '<span class="pill clickable" data-ai="' + i + '" data-lb="' + self.esc(self.labelOf(t)) + '">🎧 ' + self.esc(self.labelOf(t)) + '</span>';
+                /* 🎧 App-স্টাইল rowLabel (ভাষা • চ্যানেল • ওয়ার্নিং) — নাম বারবার যেন না মোড়াক */
+                var lb = labels[i] || self.labelOf(t);
+                return '<span class="pill clickable" data-ai="' + i + '" data-lb="' + self.esc(lb) + '">🎧 ' + self.esc(lb) + '</span>';
             }).join('');
         },
         renderAudioUI: function(){
@@ -2238,8 +2381,10 @@ window.MBXAudio = (function(){
             });
             var ls = document.querySelector('.sound-fix-box .lang-switch');
             if (ls){
+                var sLabels = this.labels();
                 ls.innerHTML = this.audioTracks.map(function(t, i){
-                    return '<button class="lang-btn" data-ai="' + i + '" data-lb="' + self.esc(self.labelOf(t)) + '">' + self.esc(self.labelOf(t)) + '</button>';
+                    var lb = sLabels[i] || self.labelOf(t);
+                    return '<button class="lang-btn" data-ai="' + i + '" data-lb="' + self.esc(lb) + '">' + self.esc(lb) + '</button>';
                 }).join('');
                 bind(ls);
             }
@@ -2276,10 +2421,17 @@ window.MBXAudio = (function(){
                 '.mbx-ph span{font-size:12px;font-weight:700;letter-spacing:1.5px;color:#9aa4b2}',
                 '.mbx-px{background:none;border:0;color:#cfd6df;font-size:18px;cursor:pointer;padding:2px 6px;line-height:1}',
                 '.mbx-sec{font-size:11px;font-weight:700;letter-spacing:1.2px;color:#8b95a3;margin:10px 0 6px}',
-                '.mbx-track{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;margin:6px 0;',
+                /* 🎧 mbx-arow: প্লেয়ার সিকবারের .mbx-track ক্লাসের সাথে নাম-সংঘর্ষ এড়াতে
+                   আলাদা ক্লাস (আগে প্যানেল CSS ঢুকলে সিকবার ভেঙে যেত) */
+                '.mbx-arow{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;margin:6px 0;',
                 'background:rgba(255,255,255,.05);border:1px solid transparent;border-radius:12px;color:#fff;',
                 'font-size:14px;cursor:pointer;text-align:left;font-family:inherit}',
-                '.mbx-track.active{background:rgba(34,211,238,.13);border-color:rgba(34,211,238,.5);color:#22d3ee}',
+                '.mbx-arow.active{background:rgba(34,211,238,.13);border-color:rgba(34,211,238,.5);color:#22d3ee;font-weight:700}',
+                '.mbx-btnrow{display:flex;gap:8px;margin-top:10px}',
+                '.mbx-ok,.mbx-cancel{flex:1;border:none;border-radius:10px;padding:10px 0;font-size:14px;',
+                'font-weight:700;cursor:pointer;font-family:inherit}',
+                '.mbx-ok{background:#22d3ee;color:#04121a}',
+                '.mbx-cancel{background:rgba(255,255,255,.08);color:#cfd6df}',
                 '.mbx-ch{background:rgba(255,255,255,.1);border-radius:6px;padding:2px 8px;font-size:11px;font-style:normal;color:inherit}',
                 '.mbx-lang{font-size:10px;color:#9aa4b2;font-style:normal;letter-spacing:.6px}',
                 '.mbx-check{margin-left:auto;font-weight:700}',
@@ -2300,22 +2452,42 @@ window.MBXAudio = (function(){
             var host = this.video.parentElement;
             try { if (host && getComputedStyle(host).position === 'static') host.style.position = 'relative'; } catch(e){}
             var panel = document.createElement('div'); panel.id = 'mbxPanel';
-            panel.innerHTML = '<div class="mbx-ph"><span>🔊 AUDIO</span><button class="mbx-px" aria-label="close">✕</button></div>' +
-                '<div class="mbx-sec">AUDIO TRACK</div><div class="mbx-tracks"></div>' +
+            /* 🎧 App-এর showAudioDialog হুবহু: "অডিও ট্র্যাক বাছো" — অটো (ডিফল্ট) আগে,
+               ● বাছাইকৃত / ○ বাকি, নিচে ঠিক আছে / বাতিল */
+            panel.innerHTML = '<div class="mbx-ph"><span>🎧 অডিও ট্র্যাক বাছো</span><button class="mbx-px" aria-label="close">✕</button></div>' +
+                '<div class="mbx-tracks"></div>' +
+                '<div class="mbx-btnrow"><button class="mbx-ok">ঠিক আছে</button><button class="mbx-cancel">বাতিল</button></div>' +
                 '<div class="mbx-sec">SOUND BOOSTER</div><div class="mbx-boost">' +
                 '<button data-boost="100">100%</button><button data-boost="150">150%</button>' +
                 '<button data-boost="250">250%</button><button data-boost="400">400% Max</button></div>' +
                 '<div class="mbx-note">১০০% ছাড়া লেভেলে সাউন্ড না এলে আবার ১০০%-এ চাপ দিন।</div>';
             var self = this;
             panel.querySelector('.mbx-px').addEventListener('click', function(){ self.closePanel(); });
+            panel.querySelector('.mbx-ok').addEventListener('click', function(){
+                /* 🎧 App-এর মতোই "ঠিক আছে" চাপলে বাছাই প্রয়োগ হয় */
+                var sel = (self._sel != null) ? self._sel : (self.currentAudioIndex + 1);
+                var idx = (sel <= 0) ? self.bootTrack() : (sel - 1);
+                self.closePanel();
+                if (sel <= 0 && idx === self.currentAudioIndex && self.active){ toast('অডিও: অটো (ডিফল্ট)'); return; }
+                self.switchTo(idx, { force: true });
+            });
+            panel.querySelector('.mbx-cancel').addEventListener('click', function(){ self.closePanel(); });
             panel.querySelectorAll('.mbx-boost button').forEach(function(b){
                 b.addEventListener('click', function(){ self.applyBoost(parseInt(b.getAttribute('data-boost'))); });
             });
             panel.querySelectorAll('.mbx-tracks').forEach(function(box){
                 box.addEventListener('click', function(ev){
-                    var row = ev.target.closest('.mbx-track'); if (!row) return;
-                    self.switchTo(parseInt(row.getAttribute('data-ai')));
-                    self.updatePanel(); self.refreshActive();
+                    var row = ev.target.closest('.mbx-arow'); if (!row) return;
+                    var ai = row.getAttribute('data-ai');
+                    if (ai === 'auto'){ self._sel = 0; }
+                    else {
+                        var n = parseInt(ai);
+                        if (self.audioTracks[n] && self.audioTracks[n].supported === false){
+                            toast('⚠️ "' + self.rowLabel(n) + '" এই ব্রাউজারে চলবে না'); return;
+                        }
+                        self._sel = n + 1;
+                    }
+                    self.updatePanel();
                 });
             });
             (host || document.body).appendChild(panel);
@@ -2329,14 +2501,16 @@ window.MBXAudio = (function(){
             var panel = document.getElementById('mbxPanel'); if (!panel) return;
             var self = this, box = panel.querySelector('.mbx-tracks');
             if (box){
-                box.innerHTML = this.audioTracks.map(function(t, i){
-                    var active = i === self.currentAudioIndex;
-                    return '<button class="mbx-track' + (active ? ' active' : '') + '" data-ai="' + i + '">' +
-                        '<span>' + self.esc(self.labelOf(t)) + '</span>' +
-                        '<span class="mbx-ch">' + self.chStr(t) + '</span>' +
-                        '<span class="mbx-lang">' + self.esc(String(t.lang || '').slice(0, 2).toUpperCase() || '—') + '</span>' +
-                        (active ? '<span class="mbx-check">✓</span>' : '') + '</button>';
-                }).join('');
+                var labels = this.labels();
+                var sel = (this._sel != null) ? this._sel : (this.currentAudioIndex + 1);
+                /* 🎧 App-এর ডায়ালগ হুবহু: প্রথমে "অটো (ডিফল্ট)", তারপর প্রতিটা ট্র্যাক ● / ○ সহ */
+                var html = '<button class="mbx-arow' + (sel <= 0 ? ' active' : '') + '" data-ai="auto">' +
+                    (sel <= 0 ? '●' : '○') + '  অটো (ডিফল্ট)</button>';
+                for (var i = 0; i < labels.length; i++){
+                    html += '<button class="mbx-arow' + (sel === i + 1 ? ' active' : '') + '" data-ai="' + i + '">' +
+                        (sel === i + 1 ? '●' : '○') + '  ' + self.esc(labels[i]) + '</button>';
+                }
+                box.innerHTML = html;
             }
             panel.querySelectorAll('.mbx-boost button').forEach(function(b){
                 b.classList.toggle('active', parseInt(b.getAttribute('data-boost')) === (self.boost || 100));
@@ -2344,6 +2518,7 @@ window.MBXAudio = (function(){
         },
         openPanel: function(){
             if (!this.available){ this.nativeToast(); return; }
+            this._sel = null; /* প্রতিবার খুললে বর্তমান ট্র্যাকই বাছাই দেখাবে */
             this.buildPanel(); this.updatePanel();
             var self = this, panel = document.getElementById('mbxPanel');
             panel.style.display = 'block';
@@ -2461,9 +2636,20 @@ window.MBXAudio = (function(){
                 self.available = true;
                 self.renderAudioUI();
                 /* প্রথম প্লে-এর আগে পারলেই MSE-তে চলে যাও — ইউজার প্লে চাপলেই সুইচেবল প্লেয়ার */
-                var go = function(){ self.switchTo(0, { force: true, silent: true }); };
-                if (MBX.hasPlayed && !video.paused){ go(); }
-                else if (!MBX.hasPlayed && video.paused && video.currentTime < 0.5){ go(); }
+                /* 🎧 ensureAudioCompat (App-এর হুবহু): ডিফল্ট ট্র্যাক এই ব্রাউজারে না চললে
+                   সাপোর্টেড ট্র্যাকে অটো-সুইচ + স্পষ্ট টোস্ট। রিজিউম-পজিশন থাকলে সেখান থেকেই
+                   MSE পাম্প শুরু হয় (নইলে engage(0) আবার ০-তে ফিরিয়ে দিত)। */
+                var go = function(){
+                    var idx = 0;
+                    if (self.audioTracks.length && !self.audioTracks[0].supported){
+                        idx = self.bootTrack();
+                        toast('🔊 এই ব্রাউজারে ওই সাউন্ড ফরম্যাট চলে না — অন্য অডিও ট্র্যাক চালু করা হলো');
+                    }
+                    var cur = (isFinite(video.currentTime) && video.currentTime > 0.5) ? video.currentTime
+                              : ((MBX.resumeTo && MBX.resumeTo > 0.5) ? MBX.resumeTo : 0);
+                    self.switchTo(idx, { force: true, silent: true, seek: cur });
+                };
+                if (!MBX.hasPlayed || !video.paused){ go(); }
             }).catch(function(e){ self.log('probe err', e && e.message); });
         }
     };
