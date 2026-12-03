@@ -353,8 +353,7 @@
                 "https://asiafilm.org/4/1952b9f3548cd57e994e610fde24e41f"
             ],
             /* 🎬 ইন্টারস্টিশিয়াল: কাউন্টডাউন (সেকেন্ড), নো-টাচ অ্যাডের অপেক্ষা (৫ মিনিট), দুই অ্যাডের ন্যূনতম ফাঁক */
-            adCountdown: 5,
-            adIdleSec: 300,
+            adIntervalSec: 300,
             adCooldown: 120,
             // 🎯 স্মার্ট নোটিস: বন্ধ করতে false
             smartNotice: true,
@@ -392,13 +391,13 @@
         function handlePopunder(btnId, callback){ if (callback) callback(); }
 
         /* ============================================================
-           💰 AD MANAGER v3 — ইন্টারস্টিশিয়াল সিস্টেম (ব্যানার/পপআন্ডার নেই)
+           💰 AD MANAGER v4 — ডিরেক্ট-ওপেন (ওভারলে/কাউন্টডাউন নেই)
            - ৫টা ডাইরেক্ট লিঙ্ক: ব্যাগ-রোটেশন — একই ইউজার পরপর এক লিঙ্ক পায় না (sessionStorage)
-           - ট্রিগার: ① প্রথম প্লে ② সিক/±১০s/সোয়াইপ ③ ৫ মিনিট স্ট্রিমে কোনো টাচ না থাকলে
-           - প্রতিবার: ৫ সেকেন্ড কাউন্টডাউন ওভারলে → মুভি ঠিক সেই জায়গা থেকে স্মুথ প্লে
-           - কুলডাউন: দুই ইন্টারস্টিশিয়ালের মাঝে ন্যূনতম CONFIG.adCooldown সেকেন্ড
+           - ট্রিগার: ① প্রথম প্লে ② সিক/±১০s/সোয়াইপ ③ প্রতি ৫ মিনিটে অটো (পরের যেকোনো টাচে খোলে)
+           - ৫ সেকেন্ড কাউন্টডাউন ওভারলে বাদ: অ্যাড সরাসরি নতুন ট্যাবে খোলে
+           - কুলডাউন: দুই অ্যাডের মাঝে ন্যূনতম CONFIG.adCooldown সেকেন্ড
         ============================================================ */
-        let lastInterstitial = 0, pendingIdleAds = 0;
+        let lastInterstitial = 0, pendingAutoAds = 0;
         function _adBag(){
             let bag = null;
             try { bag = JSON.parse(sessionStorage.getItem('mbx_adbag') || 'null'); } catch(e){}
@@ -418,106 +417,35 @@
             return link;
         }
         window.nextAdLink = nextAdLink;
-        function _bnDigits(s){ const m = {'0':'০','1':'১','2':'২','3':'৩','4':'৪','5':'৫','6':'৬','7':'৭','8':'৮','9':'৯'}; return String(s).split('').map(c => m[c] || c).join(''); }
-        function _buildAdOverlay(){
-            let ov = document.getElementById('mbxAdOverlay');
-            if (ov) return ov;
-            const video = document.getElementById('mbxVideo');
-            const host = video ? video.parentElement : document.body;
-            try { if (host && getComputedStyle(host).position === 'static') host.style.position = 'relative'; } catch(e){}
-            ov = document.createElement('div'); ov.id = 'mbxAdOverlay';
-            ov.innerHTML = '<div class="mbx-ad-card">' +
-                '<div class="mbx-ad-tag">📢 বিজ্ঞাপন</div>' +
-                '<div class="mbx-ad-count" id="mbxAdCount">৫</div>' +
-                '<div class="mbx-ad-msg">অনুগ্রহ করে ৫ সেকেন্ড অপেক্ষা করুন…</div>' +
-                '<div class="mbx-ad-sub">মুভি ঠিক এই জায়গা থেকেই আবার চলবে ▶</div>' +
-                '<button class="mbx-ad-open" id="mbxAdOpen" type="button">বিজ্ঞাপন খুলুন ↗</button>' +
-                '<button class="mbx-ad-x" id="mbxAdX" type="button">✕ চালিয়ে যান</button>' +
-                '</div>';
-            (host || document.body).appendChild(ov);
-            const st = document.createElement('style'); st.id = 'mbxAdCSS';
-            st.textContent = [
-                '#mbxAdOverlay{position:absolute;inset:0;z-index:3600;display:none;align-items:center;justify-content:center;',
-                'background:rgba(5,8,12,.82);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}',
-                '.mbx-ad-card{width:min(340px,86%);text-align:center;background:rgba(13,17,23,.92);border:1px solid rgba(255,255,255,.1);',
-                'border-radius:18px;padding:26px 20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}',
-                '.mbx-ad-tag{font-size:11px;font-weight:700;letter-spacing:2px;color:#8b95a3;margin-bottom:10px}',
-                '.mbx-ad-count{font-size:64px;font-weight:800;color:#22d3ee;line-height:1;margin-bottom:12px}',
-                '.mbx-ad-msg{font-size:15px;color:#e7edf3;margin-bottom:6px}',
-                '.mbx-ad-sub{font-size:12px;color:#8b95a3;margin-bottom:16px}',
-                '.mbx-ad-open,.mbx-ad-x{display:inline-block;border-radius:12px;padding:10px 18px;font-size:14px;cursor:pointer;font-family:inherit;margin:4px}',
-                '.mbx-ad-open{background:#22d3ee;border:0;color:#04121a;font-weight:700}',
-                '.mbx-ad-x{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#cfd6df}',
-                '@media (max-width:640px){.mbx-ad-count{font-size:52px}.mbx-ad-card{padding:20px 14px}}'
-            ].join('');
-            document.head.appendChild(st);
-            return ov;
-        }
-        function showInterstitial(reason){
-            const video = document.getElementById('mbxVideo');
-            if (!video || !CONFIG.directAds.length) return;
-            const now = Date.now();
-            if (reason !== 'first' && now - lastInterstitial < (CONFIG.adCooldown || 120) * 1000) return;
-            lastInterstitial = now;
-            if (location.search.indexOf('adDebug') >= 0) console.log('[AD]', reason, 'trig t=' + video.currentTime.toFixed(2), 'paused=' + video.paused, 'hasPlayed=' + MBX.hasPlayed, 'lgOn=' + (typeof lg !== 'undefined' ? lg.on : '-'));
+        /* সরাসরি খোলা: জেস্চারের ভেতরে থাকলে ব্রাউজার পপআপ অনুমোদন করে */
+        function openAdNow(){
             const link = nextAdLink();
-            /* 🎬 ওভারলে ভিডিওকে কখনো স্পর্শ করে না (pause/seek/play রেস-কন্ডিশন এড়াতে):
-               পপআপ + কাউন্টডাউন কার্ড দেখায়, মুভি পেছনে নিজে চলতেই থাকে —
-               ৫ সেকেন্ড পর কার্ড সরে যায়, মুভি নিরবচ্ছিন্নভাবে চলে। */
-            const ov = _buildAdOverlay();
-            const openBtn = ov.querySelector('#mbxAdOpen'), xBtn = ov.querySelector('#mbxAdX'), countEl = ov.querySelector('#mbxAdCount');
-            let opened = false;
-            /* জেস্চার-ট্রিগার (প্লে/সিক) — এই মুহূর্তেই নতুন ট্যাবে অ্যাড; নো-টাচ অ্যাডে পপআপ ব্লক হয় → পরের টাচে খোলে */
-            if (link && reason !== 'idle'){ try { opened = !!window.open(link, '_blank'); } catch(e){} }
-            else if (link){ pendingIdleAds = Math.min(pendingIdleAds + 1, 1); }
-            openBtn.style.display = (link && (reason === 'idle' || !opened)) ? 'inline-block' : 'none';
-            if (location.search.indexOf('adDebug') >= 0) console.log('[AD] show', reason, 't=' + video.currentTime.toFixed(2));
-            countEl.textContent = _bnDigits(CONFIG.adCountdown || 5);
-            ov.style.display = 'flex';
-            let n = CONFIG.adCountdown || 5, timer = null;
-            const done = function(){
-                if (timer) clearInterval(timer);
-                if (location.search.indexOf('adDebug') >= 0) console.log('[AD] hide t=' + video.currentTime.toFixed(2));
-                ov.style.display = 'none';
-            };
-            timer = setInterval(function(){
-                n--;
-                if (n <= 0){ done(); return; }
-                countEl.textContent = _bnDigits(n);
-            }, 1000);
-            xBtn.onclick = done;
-            openBtn.onclick = function(){ if (link){ try { window.open(link, '_blank'); } catch(e){} } };
+            if (link){ try { window.open(link, '_blank'); } catch(e){} }
         }
         function fireStreamAd(){
             if (!CONFIG.directAds.length) return;
             const video = document.getElementById('mbxVideo');
             if (!video) return;
-            showInterstitial(!MBX.hasPlayed ? 'first' : 'seek');
+            lastInterstitial = Date.now();
+            openAdNow();
         }
-        /* ⏱️ নো-টাচ ওয়াচডগ: ভিডিও চলা অবস্থায় CONFIG.adIdleSec (৫ মিনিট) স্ট্রিমে কোনো টাচ/ক্লিক না থাকলে ইন্টারস্টিশিয়াল */
+        /* ⏱️ ফিক্সড ৫-মিনিট অটো-অ্যাড: মুভি চলার সময় প্রতি ৫ মিনিটে আর্ম হয় — পরের
+           যেকোনো টাচেই (সাউন্ড বার/সিক/যা-ই ক্লিক) অ্যাড সরাসরি খুলে যায়।
+           টাইমার থেকে সরাসরি window.open পপআপ-ব্লকারে আটকায় — তাই পরের
+           জেস্চারে খোলা হয়; এটাই সব ব্রাউজারে নির্ভরযোগ্য। */
         (function(){
-            let lastAct = Date.now();
-            const reset = function(){
-                lastAct = Date.now();
-                if (pendingIdleAds > 0){
-                    pendingIdleAds = 0;
-                    const link = nextAdLink();
-                    if (link){ try { window.open(link, '_blank'); } catch(e){} }
-                }
-            };
-            ['pointerdown','touchstart','click','keydown','wheel'].forEach(function(ev){
-                document.addEventListener(ev, reset, { passive: true });
+            ['pointerdown','touchstart','click'].forEach(function(ev){
+                document.addEventListener(ev, function(){
+                    if (pendingAutoAds > 0){ pendingAutoAds = 0; openAdNow(); }
+                }, { passive: true });
             });
             setInterval(function(){
                 const video = document.getElementById('mbxVideo');
                 if (!video || video.paused || video.ended || !MBX.hasPlayed) return;
-                const ov = document.getElementById('mbxAdOverlay');
-                if (ov && ov.style.display !== 'none') return;
-                if (Date.now() - lastAct >= (CONFIG.adIdleSec || 300) * 1000){
-                    lastAct = Date.now();
-                    showInterstitial('idle');
-                }
-            }, 2000);
+                if (Date.now() - lastInterstitial < (CONFIG.adIntervalSec || 300) * 1000) return;
+                pendingAutoAds = 1;
+                lastInterstitial = Date.now();
+            }, 5000);
         })();
 
         function fmtTime(sec){
@@ -1986,6 +1914,10 @@ window.MBXAudio = (function(){
             if (!this.videoTrack || !this.vdc) throw new Error('no video decoder config');
             var vMime = 'video/mp4; codecs="' + this.vdc.codec + '"';
             if (!MediaSource.isTypeSupported(vMime)) throw new Error('video codec unsupported: ' + vMime);
+            /* 🛡️ মেটাডেটা আগেই সমান্তরালে (৮ সেকেন্ড বাউন্ড) — dispose চলার সময় ফেচ ওভারল্যাপ করে */
+            var vCodecP = this._mdata(this.videoTrack.getCodec());
+            var aCodecP = this._mdata(at.track.getCodec());
+            var adcP = this._mdata(at.track.getDecoderConfig());
 
             var wasPlaying = !video.paused && video.currentTime > 0.05;
             var muted = video.muted, volume = video.volume, rate = video.playbackRate || 1;
@@ -2023,13 +1955,13 @@ window.MBXAudio = (function(){
             var aWritable = this._mkWritable(this.aSB, 'audio#' + audioIndex);
             this.vOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(vWritable) });
             this.aOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(aWritable) });
-            var vSrc = new M.EncodedVideoPacketSource(await this.videoTrack.getCodec());
-            var aSrc = new M.EncodedAudioPacketSource(await at.track.getCodec());
+            var vSrc = new M.EncodedVideoPacketSource(await vCodecP);
+            var aSrc = new M.EncodedAudioPacketSource(await aCodecP);
             this.vOut.addVideoTrack(vSrc);
             this.aOut.addAudioTrack(aSrc);
             await Promise.race([Promise.all([this.vOut.start(), this.aOut.start()]), this._sleep(3000)]);
 
-            var adc = await at.track.getDecoderConfig();
+            var adc = await adcP;
             this.vPump = this._mkPump(this.videoTrack, vSrc, this.vsSB, atT, 'video', { decoderConfig: this.vdc });
             this.aPump = this._mkPump(at.track, aSrc, this.aSB, atT, 'audio#' + audioIndex, { decoderConfig: adc });
 
@@ -2051,7 +1983,7 @@ window.MBXAudio = (function(){
                 setTimeout(function(){ self._internalSeek = false; }, 1200);
             }
             this._lastT = video.currentTime;
-            if (wasPlaying){ await this._playSoon(); }
+            if (wasPlaying || (window.MBX && window.MBX.userWantsPlay)){ await this._playSoon(); }
             this._startHeartbeat();
             this.log('engaged audio#' + audioIndex + ' @' + Number(atT).toFixed(2));
         },
@@ -2085,13 +2017,13 @@ window.MBXAudio = (function(){
            SourceBuffer/পাম্প বদলায়। ভিডিও এক ফ্রেমও থামে না, পজিশন প্রিজার্ভড। */
         _stopAudioChain: async function(){
             if (this.aPump){ this.aPump.running = false; }
-            try { if (this.aOut) await this.aOut.cancel(); } catch(e){}
+            try { if (this.aOut) await Promise.race([this.aOut.cancel(), this._sleep(1500)]); } catch(e){}
             try { if (this.aPump) await Promise.race([this.aPump.promise, this._sleep(1500)]); } catch(e){}
             this.aOut = null; this.aPump = null;
         },
         _stopVideoChain: async function(){
             if (this.vPump){ this.vPump.running = false; }
-            try { if (this.vOut) await this.vOut.cancel(); } catch(e){}
+            try { if (this.vOut) await Promise.race([this.vOut.cancel(), this._sleep(1500)]); } catch(e){}
             try { if (this.vPump) await Promise.race([this.vPump.promise, this._sleep(1500)]); } catch(e){}
             this.vOut = null; this.vPump = null;
         },
@@ -2101,6 +2033,10 @@ window.MBXAudio = (function(){
             if (!at || !at.supported) throw new Error('audio track unavailable');
             var wasPlaying = !video.paused && video.currentTime > 0.05;
             if (atT == null || !isFinite(atT)) atT = video.currentTime;
+            /* 🛡️ মেটাডেটা আগে ফেচ (৮ সেকেন্ড বাউন্ড, সমান্তরাল) — ঝুললে পুরনো অডিও
+               অক্ষত থাকে, remove হবেই না; সুইচ ব্যর্থ হলেও ভিডিও+অডিও চলতেই থাকে */
+            var aCodecP = this._mdata(at.track.getCodec());
+            var adcP = this._mdata(at.track.getDecoderConfig());
             await this._stopAudioChain();
             var sb = this.aSB;
             if (!sb) throw new Error('audio SourceBuffer missing');
@@ -2122,10 +2058,10 @@ window.MBXAudio = (function(){
             } catch(e){ this.log('audio clear fail', e && e.message); }
             var aWritable = this._mkWritable(sb, 'audio#' + audioIndex);
             this.aOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(aWritable) });
-            var aSrc = new M.EncodedAudioPacketSource(await at.track.getCodec());
+            var aSrc = new M.EncodedAudioPacketSource(await aCodecP);
             this.aOut.addAudioTrack(aSrc);
             await Promise.race([this.aOut.start(), this._sleep(2500)]);
-            var adc = await at.track.getDecoderConfig();
+            var adc = await adcP;
             this.aPump = this._mkPump(at.track, aSrc, sb, atT, 'audio#' + audioIndex, { decoderConfig: adc });
             /* নতুন অডিও যত তাড়াতাড়ি সম্ভব — ধীর নেটে ৮ সেকেন্ড পর্যন্ত অপেক্ষা, তবু
                ভিডিও চলতেই থাকে; ডেটা না এলেও এরর নয় — ব্যাকগ্রাউন্ডে ভরতে থাকবে */
@@ -2149,6 +2085,9 @@ window.MBXAudio = (function(){
             var M = this.lib, video = this.video, self = this;
             var at = this.audioTracks[this.currentAudioIndex];
             if (!at || !at.supported) throw new Error('audio track unavailable');
+            var vCodecP = this._mdata(this.videoTrack.getCodec());
+            var aCodecP = this._mdata(at.track.getCodec());
+            var adcP = this._mdata(at.track.getDecoderConfig());
             var wasPlaying = !video.paused && video.currentTime > 0.05;
             this.busy = true;
             try {
@@ -2169,12 +2108,12 @@ window.MBXAudio = (function(){
                 var aWritable = this._mkWritable(this.aSB, 'audio#' + this.currentAudioIndex);
                 this.vOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(vWritable) });
                 this.aOut = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }), target: new M.StreamTarget(aWritable) });
-                var vSrc = new M.EncodedVideoPacketSource(await this.videoTrack.getCodec());
-                var aSrc = new M.EncodedAudioPacketSource(await at.track.getCodec());
+                var vSrc = new M.EncodedVideoPacketSource(await vCodecP);
+                var aSrc = new M.EncodedAudioPacketSource(await aCodecP);
                 this.vOut.addVideoTrack(vSrc);
                 this.aOut.addAudioTrack(aSrc);
                 await Promise.race([Promise.all([this.vOut.start(), this.aOut.start()]), this._sleep(2500)]);
-                var adc = await at.track.getDecoderConfig();
+                var adc = await adcP;
                 this.vPump = this._mkPump(this.videoTrack, vSrc, this.vsSB, t, 'video', { decoderConfig: this.vdc });
                 this.aPump = this._mkPump(at.track, aSrc, this.aSB, t, 'audio#' + this.currentAudioIndex, { decoderConfig: adc });
                 this._lastT = t;
@@ -2292,14 +2231,23 @@ window.MBXAudio = (function(){
         },
 
         /* ---------- MSE বন্ধ ---------- */
+        /* 🛡️ mediabunny metadata (getCodec/getDecoderConfig) বিশাল ফাইলে MOOV/Cues
+           রেঞ্চ-ফেচ করে — ধীর CDN-এ অনন্তকাল ঝুলতে পারে। সব মেটাডেটা-অপেক্ষা
+           বাউন্ড করা; নাহলে busy আটকে সুইচ/সিক/বুট সব মৃত হয়ে যায় */
+        _mdata: function(p, ms){
+            return Promise.race([
+                Promise.resolve(p),
+                this._sleep(ms || 8000).then(function(){ throw new Error('meta-timeout'); })
+            ]);
+        },
         dispose: async function(){
             this.active = false;
             if (this.vPump) this.vPump.running = false;
             if (this.aPump) this.aPump.running = false;
             try { if (this.vPump) await Promise.race([this.vPump.promise, this._sleep(1500)]); } catch(e){}
             try { if (this.aPump) await Promise.race([this.aPump.promise, this._sleep(1500)]); } catch(e){}
-            try { if (this.vOut) await this.vOut.cancel(); } catch(e){}
-            try { if (this.aOut) await this.aOut.cancel(); } catch(e){}
+            try { if (this.vOut) await Promise.race([this.vOut.cancel(), this._sleep(1500)]); } catch(e){}
+            try { if (this.aOut) await Promise.race([this.aOut.cancel(), this._sleep(1500)]); } catch(e){}
             try { if (this._url) URL.revokeObjectURL(this._url); } catch(e){}
             this.ms = null; this.vsSB = null; this.aSB = null;
             this.vOut = null; this.aOut = null; this.vPump = null; this.aPump = null;
