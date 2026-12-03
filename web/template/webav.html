@@ -163,14 +163,6 @@
         .smart-notice b { font-weight: 800; }
 
         #eyeCareOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,165,0,.12); pointer-events: none; z-index: 9999; display: none; }
-
-        /* ═══ MovieBoxBD ব্র্যান্ড ক্রেডিট (ছোট ব্যাজ, ডান-নিচে) ═══ */
-        #mbxBrandTag { position: absolute; right: 10px; bottom: 58px; z-index: 5; pointer-events: none;
-            background: rgba(0,0,0,.55); border: 1px solid rgba(0,255,255,.35); color: #00ffff;
-            font: 700 12px/1 Arial, sans-serif; letter-spacing: .4px; padding: 6px 11px; border-radius: 999px;
-            opacity: 0; transform: translateY(6px); transition: opacity .45s ease, transform .45s ease;
-            text-shadow: 0 0 8px rgba(0,255,255,.45); }
-        #mbxBrandTag.show { opacity: 1; transform: translateY(0); }
     </style>
 <script src="https://quge5.com/88/tag.min.js" data-zone="319680" async data-cfasync="false"></script>
 </head>
@@ -204,7 +196,6 @@
                 <!-- 🖼️ মুভির ছবি: টেলিগ্রামের থাম্বনেইল — ভিডিও ডিকোড ছাড়াই সাথে সাথে দেখায় -->
                 <img id="mbxPosterImg" class="mbx-poster" alt="" src="{{ thumb_url }}">
                 <canvas id="mbxPoster" class="mbx-poster"></canvas>
-                <div id="mbxBrandTag" aria-hidden="true">MovieBoxBD.xyz</div>
 
                 <div class="mbx-idlechip" id="mbxIdleChip"><i class="fa-solid fa-clock"></i><span id="mbxIdleDur">—</span></div>
 
@@ -575,7 +566,7 @@
            টাইমিং বদলাতে: creditEveryMin (মিনিট), creditShowSec (সেকেন্ড) */
         const MBX_BRAND = {
             introOn: {{ branded or 'true' }},
-            creditOn: {{ 'false' if branded == 'true' else 'true' }},
+            creditOn: false, /* 🚫 ওয়াটারমার্ক (MovieBoxBD.xyz ব্যাজ) সম্পূর্ণ OFF — ইউজার চাহিদা */
             creditText: "MovieBoxBD.xyz",
             creditEveryMin: 12,
             creditShowSec: 5,
@@ -623,7 +614,6 @@
                 document.head.appendChild(pc);
             } catch(e){}
             video.src = '{{ file_url }}'.replace("http://", "https://");
-            video.addEventListener('timeupdate', brandCreditTick);   /* 🏷️ পিরিয়ডিক ক্রেডিট */
 
             /* 🖼️ মুভির ছবি: টেলিগ্রাম থাম্বনেইল — ভিডিও ডিকোড ছাড়াই সাথে সাথে দেখায়।
                এজন্যই HEVC 10-bit ফাইলেও পোস্টার এখন আর কালো থাকবে না */
@@ -1821,10 +1811,11 @@ window.MBXAudio = (function(){
                 var vOK = !!(vMime && MediaSource.isTypeSupported(vMime));
                 var nOK = tracks.filter(function(t){ return t.supported; }).length;
                 self.probed = true;
-                /* 🎧 App-এর ensureAudioCompat হুবহু: ব্রাউজারে অন্তত ১টা অডিও ট্র্যাক চললেই MSE
-                   চালু — ডিফল্ট ট্র্যাক না চললে bootTrack() সাপোর্টেড ট্র্যাকে অটো-সুইচ করে।
-                   (আগে nOK>=2 ছিল — ফলে অর্ধেক ডুয়াল-অডিও ফাইল ব্রাউজারে সাউন্ড ছাড়া পড়ত) */
-                var state = (vOK && nOK >= 1) ? 'ok' : (tracks.length < 2 ? 'single' : 'codec');
+                /* 🎧 App-এর ensureAudioCompat হুবহু: MSE শুধু ডুয়াল-অডিও ফাইলে দরকার হলে চলে।
+                   ⚠️ সিঙ্গেল-ট্র্যাক ফাইল সবসময় NATIVE — আগের গেট (nOK>=1) সব ফাইল MSE-তে
+                   ঢুকিয়ে স্ট্রিমিং ভেঙে দিয়েছিল; এখন native = App-এর মতো নিখুঁত প্লেব্যাক।
+                   ডুয়াল-অডিওতেও অন্তত ১টা সাপোর্টেড ট্র্যাক থাকতে হবে। */
+                var state = (vOK && tracks.length >= 2 && nOK >= 1) ? 'ok' : (tracks.length < 2 ? 'single' : 'codec');
                 return { ok: state === 'ok', state: state, vOK: vOK, nOK: nOK, tracks: tracks.length, duration: self.duration,
                          trackList: tracks.map(function(t){ return t.index + ':' + t.lang + ':' + (t.codec || '?') + ':' + (t.supported ? 'OK' : 'NO'); }).join(' ') };
             };
@@ -2069,14 +2060,22 @@ window.MBXAudio = (function(){
                     if (!self.active) return;
                     var va = self._bufferedAhead(self.vsSB, video.currentTime);
                     var aa = self._bufferedAhead(self.aSB, video.currentTime);
-                    if (!video.paused && !video.ended && va < 0.3 && aa < 0.3 && video.currentTime > 0.2 && self.duration && video.currentTime < self.duration - 1){
-                        self._stallT += 4;
-                        if (self._stallT >= 10){
-                            self.log('stall watchdog → fallback');
-                            self.forceFallback(video.currentTime);
-                            return;
-                        }
-                    } else self._stallT = 0;
+                    /* 🛡️ মুভমেন্ট-ভিত্তিক স্টল ডিটেকশন: প্লে চালু কিন্তু ৪ সেকেন্ডে currentTime
+                       এক চিনিও এগোয় না + বাফার ফাঁকা → স্টল। আগের `currentTime > 0.2` শর্তে
+                       ০০:০০-তে চিরকাল আটকে থাকা ধরা পড়ত না — ইউজার 'Loading'-এ আটকে যেত। */
+                    var t = video.currentTime;
+                    if (!video.paused && !video.ended && self.duration && t < self.duration - 1){
+                        var frozen = (self._lastHbT != null && Math.abs(t - self._lastHbT) < 0.05);
+                        self._lastHbT = t;
+                        if (frozen && (va < 0.3 || aa < 0.3)){
+                            self._stallT += 4;
+                            if (self._stallT >= 10){
+                                self.log('stall watchdog → fallback');
+                                self.forceFallback(video.currentTime);
+                                return;
+                            }
+                        } else self._stallT = 0;
+                    } else { self._stallT = 0; self._lastHbT = null; }
                 } catch(e){}
             }, 4000);
         },
@@ -2211,7 +2210,9 @@ window.MBXAudio = (function(){
                 toast('⏳ অডিও বদলানো হচ্ছে, একটু অপেক্ষা করুন…'); return;
             }
             this.busy = true;
-            var t = (opts.seek != null) ? opts.seek : (this.active ? this.video.currentTime : 0);
+            /* 🛡️ native থেকে সুইচ করলেও বর্তমান পজিশন থেকেই হবে — আগে !active হলে t=0
+               হয়ে ভিডিও শুরু থেকে চালু হয়ে যেত (সুইচ = ভিডিও রিসেট বাগ) */
+            var t = (opts.seek != null) ? opts.seek : (isFinite(this.video.currentTime) ? this.video.currentTime : 0);
             var lbl = this.labels()[i] || ('অডিও ' + (i + 1));
             try {
                 if (!opts.silent) toast('🎧 ' + lbl + ' — সাথে সাথে বদলাচ্ছি…');
@@ -2225,6 +2226,8 @@ window.MBXAudio = (function(){
                     await this.engage(i, t);
                 }
                 this.refreshActive();
+                /* 🛡️ ০০:০০-স্টাক প্রতিরোধ: engage/swap-এর পর প্লেব্যাক সত্যিই এগোচ্ছে কি না */
+                this._engageWatchdog(t);
                 if (!opts.silent) toast('✅ অডিও: ' + lbl);
             } catch(e){
                 this.log('switch fail', e && e.message);
@@ -2262,21 +2265,33 @@ window.MBXAudio = (function(){
             try {
                 var wasPlaying = !video.paused && video.currentTime > 0.05;
                 var muted = video.muted, volume = video.volume, rate = video.playbackRate || 1;
+                /* 🛡️ native থেকে ডাকা হলে (MSE-তে ঢোকার আগেই engage ব্যর্থ) src ধুমাড়ে
+                   রিসেট নয় — native স্ট্রিম অক্ষত রেখে শুধু পজিশন/প্লে ফিরিয়ে দাও */
+                var wasMse = this.active;
                 this.active = false;
                 await this.dispose();
                 this.available = false; this.dead = true;
-                video.src = this.nativeSrc;
-                try { video.muted = muted; video.volume = volume; video.playbackRate = rate; } catch(e){}
-                if (pos > 0.5){
-                    try { video.load(); } catch(e){}
-                    await new Promise(function(res){
-                        var done = function(){ video.removeEventListener('loadedmetadata', done); res(); };
-                        video.addEventListener('loadedmetadata', done);
-                        setTimeout(res, 6000);
-                    });
-                    this._internalSeek = true;
-                    try { video.currentTime = pos; } catch(e){}
-                    setTimeout(function(){ self._internalSeek = false; }, 1200);
+                if (wasMse){
+                    video.src = this.nativeSrc;
+                    try { video.muted = muted; video.volume = volume; video.playbackRate = rate; } catch(e){}
+                    if (pos > 0.5){
+                        try { video.load(); } catch(e){}
+                        await new Promise(function(res){
+                            var done = function(){ video.removeEventListener('loadedmetadata', done); res(); };
+                            video.addEventListener('loadedmetadata', done);
+                            setTimeout(res, 6000);
+                        });
+                        this._internalSeek = true;
+                        try { video.currentTime = pos; } catch(e){}
+                        setTimeout(function(){ self._internalSeek = false; }, 1200);
+                    }
+                } else {
+                    try { video.muted = muted; video.volume = volume; video.playbackRate = rate; } catch(e){}
+                    if (pos > 0.5 && Math.abs(video.currentTime - pos) > 0.5){
+                        this._internalSeek = true;
+                        try { video.currentTime = pos; } catch(e){}
+                        setTimeout(function(){ self._internalSeek = false; }, 1200);
+                    }
                 }
                 if (wasPlaying || (MBX.userWantsPlay && isFinite(pos))){
                     await this._playSoon();
@@ -2287,6 +2302,58 @@ window.MBXAudio = (function(){
             } finally { this._fbBusy = false; }
         },
 
+        /* ---------- 🎧 ensureAudioCompat (App-এর PlayerActivity.kt হুবহু) ----------
+           প্রথম প্লের ~৩ সেকেন্ড পরে দেখা হয়: native-এ বর্তমান (ডিফল্ট) অডিও ট্র্যাক
+           সত্যিই চলছে কি না। না চললে (কোডেক ব্রাউজারে নেই — AC-3/E-AC-3-এর ক্ষেত্রে
+           native চুপচাপ নিঃশব্দ চলে) সাপোর্টেড ট্র্যাকে MSE দিয়ে অটো-সুইচ + স্পষ্ট টোস্ট। */
+        ensureAudioCompat: function(){
+            var self = this, video = this.video;
+            if (!this.available || this.active || this.dead || this.busy || this._compatDone) return;
+            this._compatDone = true;
+            var t0 = this.audioTracks[0];
+            if (!t0) return;
+            /* native অডিও ডিকোড হচ্ছে কি না — ব্রাউজার অনুযায়ী যা যা আছে */
+            var dec = null;
+            try {
+                if (video.webkitAudioDecodedByteCount != null) dec = video.webkitAudioDecodedByteCount;
+                else if (video.mozHasAudio != null) dec = video.mozHasAudio ? 1 : 0;
+                else if (video.mozAudioDecodedByteCount != null) dec = video.mozAudioDecodedByteCount;
+            } catch(e){}
+            var t0Can = t0.mime ? (video.canPlayType(t0.mime) !== '') : true;
+            var bad = (dec === 0 && !video.paused && video.currentTime > 1) || (t0.mime && t0Can === false);
+            this.log('ensureAudioCompat: dec=' + dec + ' t0Can=' + t0Can + ' t0=' + t0.mime);
+            if (!bad) return;
+            var alt = -1;
+            for (var i = 1; i < this.audioTracks.length; i++){
+                var at = this.audioTracks[i];
+                if (at.supported && (!at.mime || video.canPlayType(at.mime) !== '')){ alt = i; break; }
+            }
+            if (alt >= 0){
+                toast('🔊 এই ব্রাউজারে ওই সাউন্ড ফরম্যাট চলে না — অন্য অডিও ট্র্যাক চালু করা হলো', 2600);
+                this.switchTo(alt, { force: true, silent: true });
+            } else {
+                toast('⚠️ এই ব্রাউজারে ওই সাউন্ড ফরম্যাট সাপোর্ট নেই — ছবি চলছে', 2600);
+            }
+        },
+        /* ---------- 🛡️ engage ওয়াচডগ: ০০:০০-তে আটকে থাকা আর অসম্ভব ----------
+           engage-এর পর ১২ সেকেন্ডেও প্লেব্যাক এগোয় না হলে native-এ ফেরত —
+           ইউজার কখনোই 'Loading'-এ আটকে থাকা স্ক্রিন দেখবে না। */
+        _engageWatchdog: function(preT){
+            var self = this, video = this.video;
+            if (this._ewd) clearInterval(this._ewd);
+            var start = video.currentTime, waited = 0;
+            this._ewd = setInterval(function(){
+                if (!self.active || self.dead || video.paused){ clearInterval(self._ewd); self._ewd = null; return; }
+                if (Math.abs(video.currentTime - start) > 0.8){ clearInterval(self._ewd); self._ewd = null; return; }
+                waited++;
+                if (waited >= 12){
+                    clearInterval(self._ewd); self._ewd = null;
+                    self.log('engage watchdog → native fallback');
+                    toast('⚠️ অডিও বদল কাজ করেনি — সাধারণ প্লেয়ারে ফিরে গেছি', 2600);
+                    self.forceFallback(Math.max(video.currentTime, preT || 0));
+                }
+            }, 1000);
+        },
         handleVideoError: function(){
             if (!this.active) return false;
             /* সুইচ/সিক চলাকালীন ট্রানজিয়েন্ট error উপেক্ষা — সত্যি সমস্যা হলে
@@ -2635,21 +2702,16 @@ window.MBXAudio = (function(){
                 if (!res || !res.ok){ self.log('সুইচার OFF:', res && (res.reason || ('vOK=' + res.vOK + ' nOK=' + res.nOK))); return; }
                 self.available = true;
                 self.renderAudioUI();
-                /* প্রথম প্লে-এর আগে পারলেই MSE-তে চলে যাও — ইউজার প্লে চাপলেই সুইচেবল প্লেয়ার */
-                /* 🎧 ensureAudioCompat (App-এর হুবহু): ডিফল্ট ট্র্যাক এই ব্রাউজারে না চললে
-                   সাপোর্টেড ট্র্যাকে অটো-সুইচ + স্পষ্ট টোস্ট। রিজিউম-পজিশন থাকলে সেখান থেকেই
-                   MSE পাম্প শুরু হয় (নইলে engage(0) আবার ০-তে ফিরিয়ে দিত)। */
-                var go = function(){
-                    var idx = 0;
-                    if (self.audioTracks.length && !self.audioTracks[0].supported){
-                        idx = self.bootTrack();
-                        toast('🔊 এই ব্রাউজারে ওই সাউন্ড ফরম্যাট চলে না — অন্য অডিও ট্র্যাক চালু করা হলো');
-                    }
-                    var cur = (isFinite(video.currentTime) && video.currentTime > 0.5) ? video.currentTime
-                              : ((MBX.resumeTo && MBX.resumeTo > 0.5) ? MBX.resumeTo : 0);
-                    self.switchTo(idx, { force: true, silent: true, seek: cur });
+                /* 🎯 NATIVE-FIRST (App-এর মতো নিখুঁত প্লেব্যাক): boot-এ MSE-তে ঢুকি না —
+                   স্ট্রিম native প্লেয়ারেই চলে (রেঞ্জ-স্ট্রিমিং, তাৎক্ষণিক সিক)। MSE জাগে
+                   শুধু ৩টা ক্ষেত্রে: (১) ইউজার নিজে ট্র্যাক বদলাতে চাপ দিলে,
+                   (২) ensureAudioCompat: ডিফল্ট ট্র্যাক এই ব্রাউজারে না চললে অটো-সুইচ,
+                   (৩) MSE এরর-এ অন্য ট্র্যাক চেষ্টা। */
+                var armCompat = function(){
+                    video.removeEventListener('play', armCompat);
+                    setTimeout(function(){ self.ensureAudioCompat(); }, 3000);
                 };
-                if (!MBX.hasPlayed || !video.paused){ go(); }
+                video.addEventListener('play', armCompat);
             }).catch(function(e){ self.log('probe err', e && e.message); });
         }
     };
