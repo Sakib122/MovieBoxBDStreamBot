@@ -1,8 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-
-    <script src="https://quge5.com/88/tag.min.js" data-zone="319681" async data-cfasync="false"></script>
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
     <title>MOVIE BOX BD STREAM | {{ file_name }}</title>
@@ -166,7 +164,35 @@
 
         #eyeCareOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,165,0,.12); pointer-events: none; z-index: 9999; display: none; }
     </style>
-<script src="https://quge5.com/88/tag.min.js" data-zone="319680" async data-cfasync="false"></script>
+<link rel="preconnect" href="https://quge5.com" crossorigin>
+<link rel="dns-prefetch" href="https://asiafilm.org">
+<link rel="dns-prefetch" href="https://uplcm.com">
+<!-- 💰 Monetag MultiTag (মেইন জোন 319681) — লেজি-লোড কন্ট্রোল:
+     MultiTag random ফরম্যাট সার্ভ করে (popunder/vignette/social bar), তাই
+     লোড ঠেকানো হয় প্রথম ইউজার-ইন্টারঅ্যাকশন পর্যন্ত। ফলে:
+     • ল্যান্ডিং-এ কোনো অ্যাড নেই → ইউজার ফ্রেন্ডলি, পেজ দ্রুত লোড
+     • প্রথম ক্লিক = ইঞ্জেজড ইউজার → সেখান থেকেই MultiTag-এর সব ফরম্যাট চালু
+     • পুরনো জোন 319680 সরানো হয়েছে — দুই MultiTag একসাথে = ডাবল-পপআন্ডার = বিরক্তি
+     • ৮ সেকেন্ড ফলব্যাক: একদম idle ইউজারেও social bar দেখা যায় -->
+<script>
+(function(){
+    var ZONE = '319681', mtLoaded = false;
+    function loadMT(){
+        if (mtLoaded) return; mtLoaded = true;
+        try {
+            var s = document.createElement('script');
+            s.src = 'https://quge5.com/88/tag.min.js';
+            s.setAttribute('data-zone', ZONE);
+            s.async = true; s.setAttribute('data-cfasync', 'false');
+            (document.body || document.head).appendChild(s);
+        } catch(e){}
+    }
+    ['click','touchstart','keydown','scroll'].forEach(function(ev){
+        window.addEventListener(ev, loadMT, { passive: true, once: true });
+    });
+    setTimeout(loadMT, 8000);
+})();
+</script>
 </head>
 <body>
 
@@ -406,6 +432,7 @@
             return _adBag.pop();
         }
         function handlePopunder(btnId, callback){
+            let fired = false;
             try {
                 const st = _adState(), now = Date.now();
                 st.sess = (st.sess && st.sessT && (now - st.sessT) < AD_SESS_RESET) ? st.sess : 0;
@@ -416,10 +443,23 @@
                     st.last = now; st.sess = (st.sess || 0) + 1;
                     _adSave(st);
                     const w = window.open(nextDirectAd(), '_blank', 'noopener,noreferrer');
-                    if (w) { try { w.blur(); } catch(e){} try { window.focus(); } catch(e){} }
+                    if (w) { fired = true; try { w.blur(); } catch(e){} try { window.focus(); } catch(e){} }
                 } else { _adSave(st); }
             } catch(e){}
             if (callback) callback();
+            return fired;
+        }
+        /* 💰 Monetag অন-ডিমান্ড ইন্টারস্টিশিয়াল/Vignette — zone-এর OnClick ফরম্যাট
+           চালু থাকলে tag.min.js নিজেই window.show_<zone>() ফাংশন বানায়। গার্ডেড কল:
+           ফাংশন না থাকলে (ফরম্যাট বন্ধ বা স্ক্রিপ্ট ব্লক) নীরবে no-op — কিছুই ভাঙে না */
+        function monetagInterstitial(){
+            try {
+                const tag = document.querySelector('script[data-zone]');
+                const zone = (tag && tag.dataset && tag.dataset.zone) || '';
+                const f = zone ? window['show_' + zone] : null;
+                if (typeof f === 'function'){ f(); return true; }
+            } catch(e){}
+            return false;
         }
 
         /* ============================================================
@@ -678,8 +718,10 @@
             window.addEventListener('pagehide', savePos);
             video.addEventListener('ended', () => {
                 try { localStorage.removeItem(POS_KEY); } catch(e){}
-                /* 💰 ভিডিও শেষ = ন্যাচারাল ব্রেক — ক্যাপ-মানা হলে একটা ডিরেক্ট অ্যাড ফায়ার (ইউজারের কাজ শেষ, বিরক্তি নেই) */
-                setTimeout(() => handlePopunder('vid_end', null), 400);
+                /* 💰 ভিডিও শেষ = ন্যাচারাল ব্রেক — ক্যাপ-মানা হলে একটা ডিরেক্ট অ্যাড ফায়ার (ইউজারের কাজ শেষ, বিরক্তি নেই)।
+                   'ended' non-gesture context — মোবাইল ব্রাউজার window.open ব্লক করলে Monetag অন-ডিমান্ড
+                   ইন্টারস্টিশিয়াল fallback চলে (fill rate বাড়ে; দুটো একসাথে কখনো ফায়ার হয় না) */
+                setTimeout(() => { if (!handlePopunder('vid_end', null)) monetagInterstitial(); }, 400);
             });
             try {
                 const sp = parseFloat(localStorage.getItem(POS_KEY));
@@ -775,6 +817,17 @@
             }
             btnPlay.addEventListener('click', e => { e.stopPropagation(); togglePlay(); });
             centerBtn.addEventListener('click', e => { e.stopPropagation(); togglePlay(); });
+            /* 💰 প্রথম প্লে-ক্লিকে ব্যাকগ্রাউন্ড পপ-আন্ডার (সেশনে ঠিক ১ বার) — স্ট্রিমিংয়ের
+               সর্বোচ্চ-ভ্যালু অ্যাড মোমেন্ট। সিঙ্ক্রোনাস কল (জেসচার-কনটেক্সটে) তাই মোবাইল
+               Chrome-এর পপআপ-ব্লকারও আটকাতে পারে না। ইউজার সামনে মুভি দেখতে থাকে,
+               অ্যাড পেছনের ট্যাবে — বিরক্তি শূন্য। ফ্রিকোয়েন্সি ক্যাপ handlePopunder-ই সামলায় */
+            const firstPlayAd = function(){
+                btnPlay.removeEventListener('click', firstPlayAd);
+                centerBtn.removeEventListener('click', firstPlayAd);
+                handlePopunder('first_play', null);
+            };
+            btnPlay.addEventListener('click', firstPlayAd);
+            centerBtn.addEventListener('click', firstPlayAd);
             document.getElementById('btnBack10').addEventListener('click', e => { e.stopPropagation(); seekBy(-10); });
             document.getElementById('btnFwd10').addEventListener('click', e => { e.stopPropagation(); seekBy(10); });
             btnMute.addEventListener('click', e => {
@@ -1162,14 +1215,13 @@
                     }
                 } catch(e){}
             }
-            /* 🎬 মুভি শেষ: অটোমেটিক ফুলস্ক্রিন ছোট + জমা অ্যাড ফ্লাশের প্রস্তুতি */
+            /* 🎬 মুভি শেষ: অটোমেটিক ফুলস্ক্রিন ছোট */
             video.addEventListener('ended', () => {
                 setPlayIcons(false); setStatus('paused'); showUI(false); lgHide();
                 const wasFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
                 if (wasFs) {
                     try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch(e){}
                 }
-                if (pendingAds > 0) armFlush();
             });
             video.addEventListener('error', () => {
                 if (window.MBXAudio && MBXAudio.handleVideoError()) return; /* 🎧 MSE মোডের রিকভারি ইঞ্জিন নিজে করে */
