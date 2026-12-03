@@ -172,6 +172,7 @@
             text-shadow: 0 0 8px rgba(0,255,255,.45); }
         #mbxBrandTag.show { opacity: 1; transform: translateY(0); }
     </style>
+<script src="https://quge5.com/88/tag.min.js" data-zone="319680" async data-cfasync="false"></script>
 </head>
 <body>
 
@@ -387,66 +388,17 @@
             if (navigator.share) { try { await navigator.share({title, url: link}); } catch(e){} }
             else { navigator.clipboard.writeText(link); alert("Link Copied!"); }
         }
-        /* 🚫 পপআন্ডার বাদ — বাটনগুলো এখন শুধু নিজের কাজ করে; অ্যাড শুধু ইন্টারস্টিশিয়ালে (নিচে AD MANAGER) */
+        /* 🚫 পপআন্ডার বাদ — বাটনগুলো এখন শুধু নিজের কাজ করে; অ্যাড head-এর ad-network স্ক্রিপ্ট সামলায় */
         function handlePopunder(btnId, callback){ if (callback) callback(); }
 
         /* ============================================================
-           💰 AD MANAGER v4 — ডিরেক্ট-ওপেন (ওভারলে/কাউন্টডাউন নেই)
-           - ৫টা ডাইরেক্ট লিঙ্ক: ব্যাগ-রোটেশন — একই ইউজার পরপর এক লিঙ্ক পায় না (sessionStorage)
-           - ট্রিগার: ① প্রথম প্লে ② সিক/±১০s/সোয়াইপ ③ প্রতি ৫ মিনিটে অটো (পরের যেকোনো টাচে খোলে)
-           - ৫ সেকেন্ড কাউন্টডাউন ওভারলে বাদ: অ্যাড সরাসরি নতুন ট্যাবে খোলে
-           - কুলডাউন: দুই অ্যাডের মাঝে ন্যূনতম CONFIG.adCooldown সেকেন্ড
+           💰 অ্যাড-নেটওয়ার্ক মোড: quge5.com স্ক্রিপ্ট (head-এ) নিজেই র‍্যান্ডম অ্যাড
+           ও ফ্রিকোয়েন্সি সামলায় — কাস্টম পপআপ/কাউন্টডাউন/টাইমার সিস্টেম সম্পূর্ণ বাদ।
+           ফলে ক্লিকে বারবার অ্যাড আসার কোনো কোডই আর নেই; ভিডিও প্লে/সিক ফ্লো অক্ষত।
+           fireStreamAd-এর পুরনো কল-সাইটগুলো no-op রাখা।
         ============================================================ */
-        let lastInterstitial = 0, pendingAutoAds = 0;
-        function _adBag(){
-            let bag = null;
-            try { bag = JSON.parse(sessionStorage.getItem('mbx_adbag') || 'null'); } catch(e){}
-            if (!Array.isArray(bag) || !bag.length){
-                bag = CONFIG.directAds.map((_, i) => i);
-                for (let i = bag.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
-                let last = null;
-                try { last = sessionStorage.getItem('mbx_adlast'); } catch(e){}
-                if (last !== null && bag.length > 1 && CONFIG.directAds[bag[0]] === last){ [bag[0], bag[1]] = [bag[1], bag[0]]; }
-            }
-            return bag;
-        }
-        function nextAdLink(){
-            if (!CONFIG.directAds.length) return null;
-            const bag = _adBag(), idx = bag.shift(), link = CONFIG.directAds[idx];
-            try { sessionStorage.setItem('mbx_adbag', JSON.stringify(bag)); sessionStorage.setItem('mbx_adlast', link); } catch(e){}
-            return link;
-        }
-        window.nextAdLink = nextAdLink;
-        /* সরাসরি খোলা: জেস্চারের ভেতরে থাকলে ব্রাউজার পপআপ অনুমোদন করে */
-        function openAdNow(){
-            const link = nextAdLink();
-            if (link){ try { window.open(link, '_blank'); } catch(e){} }
-        }
-        function fireStreamAd(){
-            if (!CONFIG.directAds.length) return;
-            const video = document.getElementById('mbxVideo');
-            if (!video) return;
-            lastInterstitial = Date.now();
-            openAdNow();
-        }
-        /* ⏱️ ফিক্সড ৫-মিনিট অটো-অ্যাড: মুভি চলার সময় প্রতি ৫ মিনিটে আর্ম হয় — পরের
-           যেকোনো টাচেই (সাউন্ড বার/সিক/যা-ই ক্লিক) অ্যাড সরাসরি খুলে যায়।
-           টাইমার থেকে সরাসরি window.open পপআপ-ব্লকারে আটকায় — তাই পরের
-           জেস্চারে খোলা হয়; এটাই সব ব্রাউজারে নির্ভরযোগ্য। */
-        (function(){
-            ['pointerdown','touchstart','click'].forEach(function(ev){
-                document.addEventListener(ev, function(){
-                    if (pendingAutoAds > 0){ pendingAutoAds = 0; openAdNow(); }
-                }, { passive: true });
-            });
-            setInterval(function(){
-                const video = document.getElementById('mbxVideo');
-                if (!video || video.paused || video.ended || !MBX.hasPlayed) return;
-                if (Date.now() - lastInterstitial < (CONFIG.adIntervalSec || 300) * 1000) return;
-                pendingAutoAds = 1;
-                lastInterstitial = Date.now();
-            }, 5000);
-        })();
+        function fireStreamAd(){ /* no-op: অ্যাড এখন ad-network স্ক্রিপ্ট পরিচালনা করে */ }
+        window.fireStreamAd = fireStreamAd;
 
         function fmtTime(sec){
             sec = Math.max(0, Math.floor(sec||0));
