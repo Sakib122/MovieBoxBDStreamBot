@@ -26,15 +26,25 @@ import uuid
 import secrets
 
 from aiohttp import web
-from pymongo import errors as _pymongo_errors
+from pymongo import MongoClient, errors as _pymongo_errors
+from info import DB_URL, DB_NAME
 
-from database.users_db import mydb
 from web.stats_routes import (
     admin_cookie_ok,  # 🆕 v6: অ্যাডমিন-কুকি যাচাইয়ের শেয়ার্ড হেল্পার (stats_routes)
     _ensure_blog_fresh,
     _blog_state,
     _norm,
 )
+
+# 🛠 v6.0.2 ফিক্স (চ্যাট/রিকোয়েস্ট 500 দেওয়ার আসল কারণ):
+# database.users_db.mydb হলো Motor (async) ক্লায়েন্ট — অথচ এই ফাইলের সব কল
+# sync PyMongo স্টাইলে। Motor-এ find_one()/insert_one() coroutine ফেরত দেয়,
+# await হয় না বলে প্রতিটা রিকোয়েস্টই 500 ("সার্ভারে সমস্যা") দেয়।
+# তাই এই মডিউল এখন নিজের sync PyMongo ক্লায়েন্ট ব্যবহার করে
+# (requirements.txt-এ pymongo আছেই) — একই DATABASE_URI/DATABASE_NAME, একই ডাটাবেস।
+_mongo_sync = MongoClient(DB_URL, serverSelectionTimeoutMS=15000,
+                          connectTimeoutMS=15000, socketTimeoutMS=20000)
+mydb = _mongo_sync[DB_NAME]
 
 mbx_req = mydb["mbx_requests"]      # {_id, name, name_n, movie, movie_n, year, iid, ts,
                                     #  status, auto, pid, movie_title, done_ts}
@@ -301,6 +311,10 @@ async def _api_chat_messages(request):
         after = float(request.query.get("after", "0") or 0)
     except Exception:
         after = 0.0
+    # 🛠 v6.0.2 ফিক্স: পুরনো অ্যাপগুলো after মিলিসেকেন্ডে পাঠায় (ts×1000) —
+    # সেকেন্ডে নামিয়ে নিলে নতুন মেসেজ আর ফিল্টারে বাদ পড়বে না
+    if after > 1e11:
+        after /= 1000.0
     n_key = _name_norm(name)
     if not name:
         return web.json_response({"ok": True, "msgs": [], "unread_admin": 0})
@@ -470,6 +484,9 @@ async def _api_admin_chat_messages(request):
         after = float(request.query.get("after", "0") or 0)
     except Exception:
         after = 0.0
+    # 🛠 v6.0.2 ফিক্স: পুরনো APK-ও after মিলিসেকেন্ডে পাঠায় — সেকেন্ডে নামানো
+    if after > 1e11:
+        after /= 1000.0
     n_key = _name_norm(name)
     doc = _chat_load(n_key)
     msgs, unread_user = [], 0
