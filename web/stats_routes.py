@@ -170,6 +170,15 @@ ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "moviebox@2026")
 COOKIE = "mbx_admin"
 TOKEN = hashlib.sha256(("mbx-admin:" + ADMIN_PASSWORD).encode()).hexdigest()[:40]
 
+
+def admin_cookie_ok(request) -> bool:
+    """🆕 v6 — অ্যাডমিন-কুকি যাচাই এক জায়গায় (প্যানেল + নতুন Request/Chat API
+    + অ্যাডমিন APK সবাই এই এক ফাংশন দিয়েই চেক করে; কুকি = mbx_admin=TOKEN)"""
+    try:
+        return request.cookies.get(COOKIE) == TOKEN
+    except Exception:
+        return False
+
 DAY = 86400.0
 TZ = 6 * 3600  # বাংলাদেশ UTC+6 — দিনের হিসাব এখান থেকে
 WEEKDAYS = ["সোম", "মঙ্গল", "বুধ", "বৃহঃ", "শুক্র", "শনি", "রবি"]
@@ -1031,6 +1040,285 @@ PIN_MODAL_HTML = """
 """
 
 
+# ──────────────── 🎬💬 v6.0 — Movie Request + Admin Chat (প্যানেলে নতুন দুই সেকশন) ────────────────
+# ইউজারের মুভি-অনুরোধ আর Messenger-স্টাইল চ্যাট — প্যানেল নিজে ৬-৮ সেকেন্ড পরপর
+# টাটকা লিস্ট টানে (/admin/api/requests, /admin/api/chats)। অ্যাডমিন APK-ও এই একই
+# API ব্যবহার করে — ওয়েবসাইট আর APK দুই জায়গা থেকেই পুরো কন্ট্রোল।
+
+_REQCHAT_CSS = """
+<style>
+/* ── 🎬 Movie Request ── */
+.rbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.rchip{background:#1B2340;border:1px solid #2C3763;border-radius:999px;padding:5px 14px;font-size:12.5px;color:#B8C4FF;cursor:pointer}
+.rchip.on{background:linear-gradient(135deg,#7C6CFF,#5A3FE0);color:#fff;border-color:#7C6CFF;font-weight:700}
+.rrow{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #1A2138;border-radius:10px;background:#0B0F1F;margin-bottom:6px;flex-wrap:wrap}
+.rwho{font-weight:700;color:#E9EEFF;font-size:14px}
+.rwho:before{content:'👤 '}
+.rmv{flex:1;min-width:150px;font-size:14px;color:#C9D2F5;word-break:break-word}
+.rmv b{color:#8F7BFF}
+.ryear{color:#8B94B8;font-size:12.5px;white-space:nowrap}
+.rtime{color:#5A6284;font-size:11.5px;white-space:nowrap}
+.rbadge{border-radius:999px;padding:2px 10px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.rb-pend{background:#332711;color:#FFC24B;border:1px solid #6B571F}
+.rb-done{background:#0E352B;color:#00E5A0;border:1px solid #1D5B4B}
+.rb-auto{background:#0E2B35;color:#39D9E5;border:1px solid #1D5B4B}
+.rbtn{border:0;border-radius:8px;padding:6px 12px;font-size:12px;cursor:pointer;font-family:inherit;font-weight:700}
+.rbtn.done{background:#12513F;color:#00E5A0}
+.rbtn.undo{background:#2A2F4F;color:#B8C4FF}
+.rbtn.del{background:#3A1622;color:#FF7A93}
+.rbtn:hover{filter:brightness(1.15)}
+/* ── 💬 অ্যাডমিন চ্যাট ── */
+.chatwrap{display:flex;gap:10px;align-items:stretch}
+.clist{width:300px;min-width:230px;border:1px solid #232B4A;border-radius:12px;background:#11162A;overflow-y:auto;max-height:560px}
+.crow{display:flex;align-items:center;gap:9px;padding:11px 12px;border-bottom:1px solid #1A2138;cursor:pointer}
+.crow:hover,.crow.on{background:rgba(124,108,255,.12)}
+.cavatar{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#7C6CFF,#5A3FE0);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;flex-shrink:0}
+.cmeta{flex:1;min-width:0}
+.cname{font-weight:700;font-size:14px;color:#E9EEFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clast{font-size:12px;color:#8B94B8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cbadge{background:linear-gradient(135deg,#FF5D7A,#C23652);color:#fff;border-radius:999px;min-width:20px;height:20px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;padding:0 6px}
+.cbadge.hidden{display:none}
+.cinbox{flex:1;min-width:0;border:1px solid #232B4A;border-radius:12px;background:#11162A;display:flex;flex-direction:column;max-height:560px}
+.cinboxhead{padding:10px 14px;border-bottom:1px solid #1A2138;font-weight:700;color:#E9EEFF;display:flex;align-items:center;gap:8px}
+.cmsgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.cmsg{max-width:78%;padding:8px 12px;border-radius:14px;font-size:14px;line-height:1.5;word-break:break-word}
+.cmsg.u{align-self:flex-start;background:#1B2340;color:#E9EEFF;border-bottom-left-radius:4px}
+.cmsg.a{align-self:flex-end;background:linear-gradient(135deg,#7C6CFF,#5A3FE0);color:#fff;border-bottom-right-radius:4px}
+.cmsg .ct{font-size:10.5px;opacity:.75;margin-top:3px;display:block}
+.cmsg img{max-width:100%;border-radius:10px;display:block;margin:4px 0}
+.cmsg audio{width:220px;max-width:100%;height:36px;margin:4px 0}
+.cmsg a{color:#9BF6C8;word-break:break-all}
+.cmsg.a a{color:#FFE08A}
+.cempty{margin:auto;text-align:center;color:#5A6288;font-size:14px;padding:30px}
+.ccomp{display:flex;gap:6px;padding:10px;border-top:1px solid #1A2138;align-items:center}
+.ccomp input[type=text]{flex:1;margin:0}
+.cicon{width:40px;height:40px;border-radius:10px;border:1px solid #2C3763;background:#0B0F1F;color:#B8C4FF;font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.cicon.rec{background:#3A1622;color:#FF7A93;border-color:#6E2B3C;animation:pulse 1.2s ease infinite}
+.csend{background:linear-gradient(135deg,#00E5A0,#7C6CFF);color:#04121B;border:0;border-radius:10px;width:44px;height:40px;font-size:16px;cursor:pointer;font-weight:700}
+@media(max-width:760px){
+  .chatwrap{flex-direction:column}
+  .clist{width:100%;max-height:240px}
+  .cinbox{min-height:420px}
+}
+</style>
+"""
+
+_REQCHAT_JS = """
+/* ═══ 🎬 Movie Request + 💬 অ্যাডমিন চ্যাট (v6.0) ═══ */
+var rqFilter = 'all', rqQ = '';
+var curChat = '', chatAfter = 0, chatTimer = null, mediaRec = null, recChunks = [];
+function escH(s){ return String(s||'').replace(/[&<>"']/g, function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function agoF(ts){
+  var s = Math.max(0, Math.round(Date.now()/1000 - ts));
+  if (s < 60) return 'এইমাত্র';
+  if (s < 3600) return Math.round(s/60) + ' মিনিট আগে';
+  if (s < 86400) return Math.round(s/3600) + ' ঘণ্টা আগে';
+  return Math.round(s/86400) + ' দিন আগে';
+}
+function linkify(s){
+  return escH(s).replace(/(https?:\\/\\/[^\\s<]+)/g, function(u){
+    return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'; });
+}
+function rAct(id, action, btn){
+  if (btn){ btn.disabled = true; btn.textContent = '…'; }
+  fetch('/admin/api/requests/act', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({id:id, action:action})}).then(function(){ reqTick(); });
+  return false;
+}
+function rqSetFilter(f, el){
+  rqFilter = f;
+  document.querySelectorAll('.rchip[data-f]').forEach(function(c){ c.classList.remove('on'); });
+  el.classList.add('on'); reqTick(); return false;
+}
+function rqSearch(v){ rqQ = (v||'').toLowerCase(); reqTick(); }
+function reqTick(){
+  fetch('/admin/api/requests').then(function(r){ return r.json(); }).then(function(j){
+    var box = document.getElementById('reqList'); if (!box) return;
+    var items = (j.items || []).filter(function(it){
+      if (rqFilter === 'pend' && it.status !== 'pending') return false;
+      if (rqFilter === 'done' && it.status !== 'done') return false;
+      if (rqQ && (it.name + ' ' + it.movie).toLowerCase().indexOf(rqQ) < 0) return false;
+      return true;
+    });
+    if (!items.length){
+      box.innerHTML = '<div class="cempty">📭 এই মুহূর্তে কোনো রিকোয়েস্ট নেই</div>';
+      document.getElementById('reqCount').textContent = '0';
+      return;
+    }
+    var pend = (j.items || []).filter(function(i){ return i.status === 'pending'; }).length;
+    document.getElementById('reqCount').textContent = (j.items || []).length +
+      (pend ? ' · ⏳ ' + pend + ' পেন্ডিং' : '');
+    box.innerHTML = items.map(function(it){
+      var st = it.status === 'done'
+        ? '<span class="rbadge rb-done">✅ হয়ে গেছে</span>' +
+          (it.auto ? '<span class="rbadge rb-auto">🤖 অটো-ম্যাচ</span>' : '')
+        : '<span class="rbadge rb-pend">⏳ চলমান</span>';
+      var mv = it.status === 'done' && it.movie_title ? it.movie_title : it.movie;
+      return '<div class="rrow">'
+        + '<span class="rwho">' + escH(it.name) + '</span>'
+        + '<span class="rmv"><b>🎬 ' + escH(mv) + '</b>'
+        + (it.status === 'done' && it.movie_title && it.movie_title !== it.movie
+            ? '<span style="color:#5A6288"> (অনুরোধ: ' + escH(it.movie) + ')</span>' : '')
+        + '</span>'
+        + (it.year ? '<span class="ryear">📅 ' + escH(it.year) + '</span>' : '')
+        + st
+        + '<span class="rtime">' + agoF(it.ts) + '</span>'
+        + (it.status === 'done'
+            ? '<button class="rbtn undo" onclick="return rAct(\\'' + it.id + '\\',\\'pending\\',this)">↩ আবার চালু</button>'
+            : '<button class="rbtn done" onclick="return rAct(\\'' + it.id + '\\',\\'done\\',this)">✅ হয়ে গেছে</button>')
+        + '<button class="rbtn del" onclick="return rAct(\\'' + it.id + '\\',\\'delete\\',this)">🗑</button>'
+        + '</div>';
+    }).join('');
+  }).catch(function(){});
+}
+/* ── 💬 চ্যাট ── */
+function chatTick(){
+  fetch('/admin/api/chats').then(function(r){ return r.json(); }).then(function(j){
+    var box = document.getElementById('chatList'); if (!box) return;
+    var items = j.items || [];
+    if (!items.length){
+      box.innerHTML = '<div class="cempty">💬 এখনো কেউ চ্যাট করেনি</div>'; return;
+    }
+    box.innerHTML = items.map(function(c){
+      var av = escH((c.name || '?').trim().charAt(0).toUpperCase() || '?');
+      var lastTxt = c.last && c.last.t === 'text' ? c.last.x
+        : (c.last && c.last.t === 'img' ? '📷 ছবি' : (c.last && c.last.t === 'voice' ? '🎤 ভয়েস' : ''));
+      var who = c.last && c.last.f === 'u' ? '' : 'আপনি: ';
+      return '<div class="crow' + (curChat === c.name ? ' on' : '') + '" onclick="return chatOpen(this,\\'' +
+        escH(c.name).replace(/'/g, '&#39;') + '\\')">'
+        + '<div class="cavatar">' + av + '</div>'
+        + '<div class="cmeta"><div class="cname">' + escH(c.name) + '</div>'
+        + '<div class="clast">' + who + linkify(lastTxt) + '</div></div>'
+        + (c.unread ? '<span class="cbadge">' + c.unread + '</span>' : '<span class="cbadge hidden"></span>')
+        + '</div>';
+    }).join('');
+  }).catch(function(){});
+}
+function chatOpen(el, name){
+  curChat = name; chatAfter = 0;
+  document.querySelectorAll('.crow').forEach(function(r){ r.classList.remove('on'); });
+  el.classList.add('on');
+  var box = document.getElementById('chatBox');
+  box.innerHTML = '<div class="cinbox"><div class="cinboxhead">💬 ' + escH(name) +
+    '<button class="rbtn del" style="margin-left:auto" onclick="return chatClose()">✕ বন্ধ</button></div>' +
+    '<div class="cmsgs" id="cmsgs"><div class="cempty">লোড হচ্ছে…</div></div>' +
+    '<div class="ccomp">' +
+    '<input type="file" id="cImg" accept="image/*" style="display:none" onchange="chatFile(this)">' +
+    '<input type="file" id="cRec" accept="audio/*" style="display:none" onchange="chatFile(this)">' +
+    '<button class="cicon" title="ছবি/স্ক্রিনশট পাঠাও" onclick="document.getElementById(\\'cImg\\').click()">📷</button>' +
+    '<button class="cicon" id="recBtn" title="ভয়েস রেকর্ড" onclick="return recToggle()">🎤</button>' +
+    '<input type="text" id="cText" placeholder="মেসেজ লিখো…" onkeydown="if(event.key===\\'Enter\\')chatSend()">' +
+    '<button class="csend" onclick="return chatSend()">➤</button></div></div>';
+  if (chatTimer) clearInterval(chatTimer);
+  chatPoll();
+  chatTimer = setInterval(chatPoll, 4000);
+  return false;
+}
+function chatClose(){
+  curChat = ''; if (chatTimer) clearInterval(chatTimer);
+  document.getElementById('chatBox').innerHTML =
+    '<div class="cempty">👇 বাঁ দিক থেকে কারো নামে ক্লিক করে চ্যাট খোলো</div>';
+  return false;
+}
+function chatPoll(){
+  if (!curChat) return;
+  fetch('/admin/api/chat/messages?after=' + chatAfter + '&name=' + encodeURIComponent(curChat))
+  .then(function(r){ return r.json(); }).then(function(j){
+    var ms = j.msgs || []; if (!ms.length) return;
+    var box = document.getElementById('cmsgs'); if (!box) return;
+    var hadEmpty = box.querySelector('.cempty'); if (hadEmpty) box.innerHTML = '';
+    var scrolled = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+    ms.forEach(function(m){
+      var el = document.createElement('div');
+      el.className = 'cmsg ' + (m.f === 'a' ? 'a' : 'u');
+      var inner = '';
+      if (m.t === 'img' && m.m) inner += '<img src="/media/' + m.m + '" loading="lazy">';
+      if (m.t === 'voice' && m.m) inner += '<audio controls preload="none" src="/media/' + m.m + '"></audio>';
+      if (m.x) inner += linkify(m.x);
+      inner += '<span class="ct">' + (m.f === 'a' ? 'আপনি · ' : '') + agoF(m.ts) + '</span>';
+      el.innerHTML = inner;
+      box.appendChild(el);
+      chatAfter = Math.max(chatAfter, m.ts);
+    });
+    if (scrolled || true) box.scrollTop = box.scrollHeight;
+  }).catch(function(){});
+}
+function chatSend(){
+  if (!curChat) return false;
+  var t = document.getElementById('cText'); if (!t) return false;
+  var v = (t.value || '').trim(); if (!v) return false;
+  t.value = '';
+  fetch('/admin/api/chat/send', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name: curChat, text: v})}).then(function(){ chatPoll(); chatTick(); });
+  return false;
+}
+function chatFile(inp){
+  if (!curChat || !inp.files || !inp.files[0]) return false;
+  var fd = new FormData();
+  fd.append('name', curChat);
+  if (inp.id === 'cImg') fd.append('image', inp.files[0]); else fd.append('voice', inp.files[0]);
+  inp.value = '';
+  fetch('/admin/api/chat/send', {method:'POST', body: fd}).then(function(){ chatPoll(); chatTick(); });
+  return false;
+}
+function recToggle(){
+  var btn = document.getElementById('recBtn'); if (!btn) return false;
+  if (mediaRec){ mediaRec.stop(); return false; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    btn.title = 'এই ব্রাউজারে রেকর্ড নেই — 🎤 ছাড়া ফাইল বসানো যায় (cRec)'; return false;
+  }
+  navigator.mediaDevices.getUserMedia({audio: true}).then(function(st){
+    mediaRec = new MediaRecorder(st);
+    recChunks = [];
+    mediaRec.ondataavailable = function(e){ if (e.data.size) recChunks.push(e.data); };
+    mediaRec.onstop = function(){
+      st.getTracks().forEach(function(tr){ tr.stop(); });
+      btn.classList.remove('rec'); btn.textContent = '🎤';
+      var blob = new Blob(recChunks, {type: mediaRec.mimeType || 'audio/webm'});
+      if (curChat){
+        var fd = new FormData(); fd.append('name', curChat); fd.append('voice', blob, 'voice.webm');
+        fetch('/admin/api/chat/send', {method:'POST', body: fd}).then(function(){ chatPoll(); chatTick(); });
+      }
+      mediaRec = null;
+    };
+    mediaRec.start();
+    btn.classList.add('rec'); btn.textContent = '⏹';
+  }).catch(function(){});
+  return false;
+}
+reqTick(); chatTick();
+setInterval(function(){ reqTick(); chatTick(); }, 8000);
+"""
+
+_REQCHAT_HTML = (
+    _REQCHAT_CSS
+    + """
+<h2 id="mreq">🎬 Movie Request — ইউজারদের মুভির অনুরোধ <span class="dim" id="reqCount" style="font-size:13px"></span></h2>
+<div class="sub">ইউজার অ্যাপে নাম + মুভির নাম + সাল দিয়ে অনুরোধ করলে এখানে চলে আসে ·
+ব্লগে মিলে-যাওয়া মুভি আপলোড হলে <b style="color:#39D9E5">🤖 অটো-ম্যাচ</b> হয়ে ইউজারের অ্যাপে
+নোটিফিকেশন চলে যায় (পোস্টারসহ) · চাইলে নিজে ✅ মার্ক / ↩ আন্ডু / 🗑 মুছতে পারেন। লিস্ট ৮ সেকেন্ড পরপর টাটকা হয়।</div>
+<div class="rbar">
+  <span class="rchip on" data-f="all" onclick="return rqSetFilter('all',this)">সব</span>
+  <span class="rchip" data-f="pend" onclick="return rqSetFilter('pend',this)">⏳ চলমান</span>
+  <span class="rchip" data-f="done" onclick="return rqSetFilter('done',this)">✅ হয়ে গেছে</span>
+  <input class="search" type="search" placeholder="🔍 নাম / মুভি খোঁজো…" oninput="rqSearch(this.value)" autocomplete="off">
+</div>
+<div id="reqList"><div class="cempty">লোড হচ্ছে…</div></div>
+
+<h2 id="chat">💬 অ্যাডমিন চ্যাট — ইউজারদের সাথে Messenger-স্টাইল কথা</h2>
+<div class="sub">ইউজার অ্যাপের "Admin Chat" থেকে নাম দিয়ে মেসেজ দিলে এখানে দেখা যাবে ·
+টেক্সট + 📷 ছবি/স্ক্রিনশট + 🎤 ভয়েস — সব পাঠানো যায় · ইউজারের অ্যাপেও নোটিফিকেশন যাবে ·
+<b style="color:#FFC24B">আনরিড ব্যাজ</b> = ইউজার এখনো পড়েনি।</div>
+<div class="chatwrap">
+  <div class="clist" id="chatList"><div class="cempty">লোড হচ্ছে…</div></div>
+  <div class="cinbox" id="chatBox"><div class="cempty">👇 বাঁ দিক থেকে কারো নামে ক্লিক করে চ্যাট খোলো</div></div>
+</div>
+<script>__REQCHAT_JS__</script>
+"""
+).replace("__REQCHAT_JS__", _REQCHAT_JS)
+
+
 @stats_routes.get("/admin")
 async def admin_home(request):
     if request.cookies.get(COOKIE) != TOKEN:
@@ -1296,6 +1584,8 @@ async def admin_home(request):
 
     <h2>🎬 আপলোড হওয়া মুভি/সিরিজ — ব্লগের সবগুলো</h2>
     {movies_html}
+
+    {_REQCHAT_HTML}
 
     <h2>📅 শেষ ৭ দিনে জয়েন (প্রতিদিন)</h2>
     <table>{bars_html}</table>

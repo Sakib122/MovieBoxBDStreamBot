@@ -7,6 +7,7 @@ from info import PREMIUM_LOGS
 from pyrogram import Client
 from .stream_routes import routes, prewarm_media_sessions
 from .stats_routes import stats_routes
+from .mbx_routes import mbx_routes   # 🆕 v6: Movie Request + Admin Chat API
 
 async def web_server():
     web_app = web.Application(client_max_size=30000000)
@@ -15,6 +16,8 @@ async def web_server():
     # /admin আর /api/* কলগুলো ওই রুটেই ঢুকে 400 "Connection Error" দেয়।
     # 📊 MovieBoxBD অ্যাপের স্ট্যাট-ট্র্যাকিং + অ্যাডমিন প্যানেল (/admin) + আপডেট API
     web_app.add_routes(stats_routes)
+    # 🎬 MovieBoxBD v6: মুভি-রিকোয়েস্ট + অ্যাডমিন-চ্যাট (এগুলোও ক্যাচ-অলের আগেই)
+    web_app.add_routes(mbx_routes)
     web_app.add_routes(routes)
     # ⚡ সব ক্লায়েন্টের Telegram media session আগেই তৈরি করে রাখে —
     # ফলে চালু হওয়ার পর প্রথম ইউজারও অনন্ত লোডিংয়ে আটকায় না
