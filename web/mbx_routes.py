@@ -679,6 +679,23 @@ async def _api_admin_chat_clear(request):
         return web.json_response({"ok": False, "err": "সার্ভারে সমস্যা"}, status=500)
 
 
+async def _api_admin_chat_delete(request):
+    """POST /admin/api/chat/delete {name} → ইউজারকে চ্যাট-তালিকা থেকেই মুছে ফেলা
+    (পুরো চ্যাট-ডকুমেন্ট delete — মেসেজসহ সব চলে যাবে, লিস্টে আর দেখা যাবে না)"""
+    if not _admin_guarded(request):
+        return web.json_response({"ok": False}, status=401)
+    d = await _json_or_none(request) or {}
+    name = _clean_text(d.get("name"), 40)
+    if not name:
+        return web.json_response({"ok": False, "err": "name নেই"}, status=400)
+    try:
+        r = mbx_chat.delete_one({"_id": _name_norm(name)})
+        return web.json_response({"ok": True,
+                                  "removed": int(getattr(r, "deleted_count", 0) or 0)})
+    except Exception:
+        return web.json_response({"ok": False, "err": "সার্ভারে সমস্যা"}, status=500)
+
+
 async def _api_admin_chats_clear_all(request):
     """POST /admin/api/chats/clear-all → সব ইউজারের সব চ্যাট মুছে টোটালি ক্লিন"""
     if not _admin_guarded(request):
@@ -712,4 +729,5 @@ mbx_routes.get("/admin/api/unread-total")(_api_admin_unread_total)
 mbx_routes.get("/admin/api/notify/poll")(_api_admin_notify_poll)
 mbx_routes.post("/admin/api/chat/msg/delete")(_api_admin_chat_msg_delete)
 mbx_routes.post("/admin/api/chat/clear")(_api_admin_chat_clear)
+mbx_routes.post("/admin/api/chat/delete")(_api_admin_chat_delete)
 mbx_routes.post("/admin/api/chats/clear-all")(_api_admin_chats_clear_all)
