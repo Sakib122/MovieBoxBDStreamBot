@@ -28,6 +28,8 @@
 #   • প্রতিটা লিংকের পাশে ✕ মুছে-ফেলা + "➕ নতুন যোগ করুন" — আনলিমিটেড লিংক, রোটেশনে চলে
 #   • চালু/বন্ধ, সেকেন্ড, কুলডাউন, পোস্টার-অ্যাড — সব সেভ করলেই রানিং অ্যাপে সাথে সাথে বসে
 #   • GET /api/app/ads-config → অ্যাপ এখান থেকেই লিভ-কনফিগ টানে (নতুন APK লাগে না)
+#   • 🛡 v6.2: নতুন সুইচ "open_mode" — অ্যাড অ্যাপের মিনি-ব্রাউজারে (inapp) না ফোনের
+#     ডিফল্ট ব্রাউজারে (browser) খুলবে; আর অ্যাপের ঘড়ি অ্যাড-পেজ লোড শেষ হওয়ার পরেই শুরু
 # ══════════════════════════════════════════════════════════════════
 
 import os
@@ -83,6 +85,7 @@ async def _ensure_ads_seeded() -> bool:
             "cooldown_seconds": 120,
             "poster_ad_enabled": False,
             "poster_ad_every_n": 5,
+            "open_mode": "inapp",   # 🛡 v6.2: ডিফল্ট = অ্যাপের মিনি-ব্রাউজার
             "normal_links": list(DEFAULT_NORMAL_LINKS),
             "adult_links": list(DEFAULT_ADULT_LINKS),
             "seeded_normal": list(DEFAULT_NORMAL_LINKS),   # 🔧 কোনগুলো অটো-বসানো
@@ -530,6 +533,7 @@ async def api_ads_config(request):
                                       "cooldown_seconds": 120, "normal_links": [],
                                       "adult_links": [],
                                       "poster_ad_enabled": False, "poster_ad_every_n": 5,
+                                      "open_mode": "inapp",
                                       "ts": 0})
 
         def _links(v) -> list:
@@ -554,6 +558,9 @@ async def api_ads_config(request):
             psec_n = max(2, min(50, int(doc.get("poster_ad_every_n", 5) or 5)))
         except Exception:
             psec_n = 5
+        # 🛡 v6.2: মালিকের সুইচ — অ্যাড অ্যাপের মিনি-ব্রাউজারে ("inapp") না ফোনের ডিফল্ট
+        # ব্রাউজারে ("browser") খুলবে; পুরনো ডকে ফিল্ড না থাকলে ডিফল্ট inapp
+        om = str(doc.get("open_mode", "inapp") or "inapp")
         return web.json_response({
             "ok": True,
             "gate_enabled": bool(doc.get("gate_enabled", True)),
@@ -564,6 +571,7 @@ async def api_ads_config(request):
             # v5.1: পোস্টার-ক্লিক অ্যাড (ডিফল্ট বন্ধ) — প্রতি N-তম পোস্টার-ক্লিকে একটা লিংক
             "poster_ad_enabled": bool(doc.get("poster_ad_enabled", False)),
             "poster_ad_every_n": psec_n,
+            "open_mode": "browser" if om == "browser" else "inapp",
             "ts": float(doc.get("ts", 0)),
         })
     except Exception:
@@ -1385,6 +1393,7 @@ async def admin_home(request):
     gate_sec = ads.get("gate_seconds", 10)
     cool_sec = ads.get("cooldown_seconds", 120)
     poster_on = bool(ads.get("poster_ad_enabled", False))
+    open_mode = "browser" if str(ads.get("open_mode", "inapp") or "inapp") == "browser" else "inapp"
     try:
         poster_n = int(ads.get("poster_ad_every_n", 5) or 5)
     except Exception:
@@ -1460,8 +1469,9 @@ async def admin_home(request):
         + f"""
     <h2 id="ads">💰 অ্যাপের অ্যাড কন্ট্রোল — নতুন যোগ করুন (আনলিমিটেড)</h2>
     <div class="cur">⚙️ চালু: অ্যাড-গেট <b style="color:{'#00E5A0' if gate_on else '#FF5D7A'}">{'চালু' if gate_on else 'বন্ধ'}</b>
-      · অ্যাডে থাকতে হবে <b style="color:#E9EEFF">{gate_sec} সেকেন্ড</b>
+      · অ্যাডে থাকতে হবে <b style="color:#E9EEFF">{gate_sec} সেকেন্ড</b> (লোড শেষ হলে ঘড়ি শুরু)
       · কুলডাউন <b style="color:#E9EEFF">{cool_sec} সেকেন্ড</b>
+      · অ্যাড খোলে <b style="color:{'#00E5A0' if open_mode == 'inapp' else '#FFC24B'}">{'🛡 অ্যাপের মিনি-ব্রাউজারে' if open_mode == 'inapp' else '🌐 ফোনের ডিফল্ট ব্রাউজারে'}</b>
       · পোস্টার-ক্লিক অ্যাড <b style="color:{'#00E5A0' if poster_on else '#FF5D7A'}">{'প্রতি ' + str(poster_n) + '-তম ক্লিকে' if poster_on else 'বন্ধ (সাজেস্টেড)'}</b>
       · শেষ আপডেট: <b style="color:#8B94B8">{ads_updated}</b></div>
     <div class="cur">📊 আজকের হিসাব: গেট পুরো দেখেছে <b style="color:#00E5A0">{g_pass}</b>
@@ -1485,7 +1495,12 @@ async def admin_home(request):
         <option value="1" {'selected' if gate_on else ''}>চালু — প্লে/ডাউনলোডের আগে অ্যাড (সাজেস্টেড)</option>
         <option value="0" {'' if gate_on else 'selected'}>বন্ধ — কোনো গেট নয়</option>
       </select>
-      <label>অ্যাডে কত সেকেন্ড থাকতে হবে (৫–৬০ · সাজেস্টেড: ১০)</label>
+      <label>🛡 v6.2 অ্যাড কোথায় খুলবে — মিনি-ব্রাউজার না ফোনের ব্রাউজার (যেকোনো মুহূর্তে বদলান)</label>
+      <select name="open_mode">
+        <option value="inapp" {'selected' if open_mode == 'inapp' else ''}>🛡 অ্যাপের ভেতরেই মিনি-ব্রাউজারে — Ad-বার + কাউন্টডাউন চোখের সামনে (সাজেস্টেড)</option>
+        <option value="browser" {'selected' if open_mode == 'browser' else ''}>🌐 ফোনের ডিফল্ট ব্রাউজারে সরাসরি — ইউজার ব্রাউজারে অ্যাড দেখে ফিরে আসবে</option>
+      </select>
+      <label>অ্যাডে কত সেকেন্ড থাকতে হবে (৫–৬০ · সাজেস্টেড: ১০) — 🛡 v6.2: ঘড়ি অ্যাড-পেজ লোড শেষ হওয়ার পরেই শুরু হয়</label>
       <input name="gate_seconds" type="number" min="5" max="60" value="{gate_sec}">
       <label>কুলডাউন — এই সেকেন্ডের ভেতরে আবার অ্যাড আসবে না (৩০–৩৬০০ · সাজেস্টেড: ১২০ = ২ মিনিট)</label>
       <input name="cooldown_seconds" type="number" min="30" max="3600" value="{cool_sec}">
@@ -1696,6 +1711,8 @@ async def admin_setads(request):
 
         gate = str(form.get("gate_enabled", "1")) == "1"
         poster = str(form.get("poster_ad_enabled", "0")) == "1"
+        # 🛡 v6.2: মালিকের সুইচ — অ্যাড অ্যাপের মিনি-ব্রাউজারে না ফোনের ডিফল্ট ব্রাউজারে
+        om = "browser" if str(form.get("open_mode", "inapp")) == "browser" else "inapp"
         try:
             gsec = max(5, min(60, int(str(form.get("gate_seconds", "10") or 10))))
         except Exception:
@@ -1717,6 +1734,7 @@ async def admin_setads(request):
             "cooldown_seconds": csec,
             "poster_ad_enabled": poster,
             "poster_ad_every_n": pn,
+            "open_mode": om,   # 🛡 v6.2: মিনি-ব্রাউজার / ডিফল্ট-ব্রাউজার সুইচ
             "ts": time.time(),
         }
         if n_bulk:
