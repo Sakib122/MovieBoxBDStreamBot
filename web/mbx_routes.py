@@ -99,8 +99,10 @@ def _get_media(mid: str):
 
 
 def _msg_view(m: dict) -> dict:
-    """ক্লায়েন্টকে পাঠানোর মতো ছোট মেসেজ-ডিকশনারি"""
+    """ক্লায়েন্টকে পাঠানোর মতো ছোট মেসেজ-ডিকশনারি
+    🛠 v6.0.3: unique mid যোগ — ক্লায়েন্ট এটা দিয়েই ডুপ্লিকেট বাদ দেয়"""
     return {
+        "mid": str(m.get("mid", "")),
         "f": str(m.get("f", "u")),
         "t": str(m.get("t", "text")),
         "x": str(m.get("x", "")),
@@ -117,17 +119,16 @@ def _chat_load(name_n: str):
 
 
 def _chat_append(name_n: str, display: str, msg: dict) -> bool:
-    """চ্যাটে মেসেজ জোড়া (না থাকলে নতুন চ্যাট খোলা); সর্বশেষ MSG_CAP-টা রাখা হয়"""
+    """চ্যাটে মেসেজ জোড়া (না থাকলে নতুন চ্যাট খোলা); সর্বশেষ MSG_CAP-টা রাখা হয়।
+    🛠 v6.0.3: এখন অ্যাটমিক $push ($each+$slice) — আগে find→replace করা হতো,
+    দুই রিকোয়েস্ট একসাথে এলে একটার মেসেজ হারিয়ে যেত।"""
     try:
-        doc = mbx_chat.find_one({"_id": name_n})
-        if not doc:
-            doc = {"_id": name_n, "user": display[:40], "msgs": [], "ts": _now()}
-        msgs = list(doc.get("msgs") or [])
-        msgs.append(msg)
-        doc["msgs"] = msgs[-MSG_CAP:]
-        doc["user"] = (display or doc.get("user") or "ইউজার")[:40]
-        doc["ts"] = _now()
-        mbx_chat.replace_one({"_id": name_n}, doc, upsert=True)
+        mbx_chat.update_one(
+            {"_id": name_n},
+            {"$push": {"msgs": {"$each": [msg], "$slice": -MSG_CAP}},
+             "$set": {"ts": _now(), "user": (display or "ইউজার")[:40]}},
+            upsert=True,
+        )
         return True
     except Exception:
         return False
@@ -271,8 +272,10 @@ async def _chat_send_common(request, side: str):
             return web.json_response({"ok": False, "err": "নাম নেই"}, status=400)
         text = _clean_text(form.get("text"), 2000)
         n_key = _name_norm(name)
-        msg = {"f": side, "t": "text", "x": text, "m": "", "ts": _now(),
-               "ra": side == "a", "ru": side == "u"}
+        # 🛠 v6.0.3: প্রতিটা মেসেজে unique আইডি — পোলে একই ts ফিরে এলেও
+        # ক্লায়েন্ট mid দেখে ডুপ্লিকেট বাদ দিতে পারবে
+        msg = {"mid": uuid.uuid4().hex[:12], "f": side, "t": "text", "x": text, "m": "",
+               "ts": _now(), "ra": side == "a", "ru": side == "u"}
         ftype = "text"
         for field, kinds in (("image", "image/"), ("voice", "audio/")):
             f = form.get(field)
@@ -294,7 +297,8 @@ async def _chat_send_common(request, side: str):
             return web.json_response({"ok": False, "err": "খালি মেসেজ"}, status=400)
         if not _chat_append(n_key, name, msg):
             return web.json_response({"ok": False, "err": "সার্ভারে সমস্যা"}, status=500)
-        return web.json_response({"ok": True, "ts": msg["ts"]})
+        # 🛠 v6.0.3: send-উত্তরে mid+ts — ক্লায়েন্ট নিজের optimistic-কপি এটা দিয়ে মিলিয়ে ফেলে
+        return web.json_response({"ok": True, "ts": msg["ts"], "mid": msg["mid"]})
     except Exception:
         return web.json_response({"ok": False, "err": "সার্ভারে সমস্যা"}, status=500)
 
@@ -494,12 +498,11 @@ async def _api_admin_chat_messages(request):
         changed = False
         for m in doc.get("msgs") or []:
             if m.get("f") == "u" and not m.get("ra", False):
+                unread_user += 1      # 🛠 v6.0.3: মার্ক করার আগেই গুনা হচ্ছে (আগে বড় বাগ — সবসময় ০ দেখাত)
                 m["ra"] = True
                 changed = True
             if float(m.get("ts", 0)) > after:
                 msgs.append(_msg_view(m))
-            if m.get("f") == "u" and not m.get("ra", False):
-                unread_user += 1
         if changed:
             doc["msgs"] = (doc.get("msgs") or [])[-MSG_CAP:]
             try:
@@ -554,6 +557,140 @@ async def _api_admin_unread_total(request):
     return web.json_response({"ok": True, "n": n})
 
 
+# ════════════════════ 🔔 v6.0.3 — ইনস্ট্যান্ট-নোটিফিকেশন পোল (দুই অ্যাপের সার্ভিস) ════════════════════
+
+def _after_param(request, key: str) -> float:
+    try:
+        v = float(request.query.get(key, "0") or 0)
+    except Exception:
+        v = 0.0
+    if v > 1e11:          # পুরনো ক্লায়েন্ট মিলিসেকেন্ডে পাঠালে সেকেন্ডে নামাও
+        v /= 1000.0
+    return v
+
+
+async def _api_notify_poll(request):
+    """GET /api/notify/poll?name=X&after_chat=ts&after_req=ts
+    ইউজার-অ্যাপের ফোরগ্রাউন্ড-সার্ভিস ~১০ সেকেন্ডে একবার এটা ডাকে —
+    ① অ্যাডমিনের আনরিড মেসেজ (সংখ্যা + সর্বশেষ মেসেজের প্রিভিউ)
+    ② 'হয়ে-গেছে' রিকোয়েস্ট (done_ts > after_req) — টাইটেল/pid-সহ"""
+    name = _clean_text(request.query.get("name"), 40)
+    after_chat = _after_param(request, "after_chat")
+    after_req = _after_param(request, "after_req")
+    out = {"ok": True, "chat_n": 0, "chat_last_ts": 0.0, "chat_last": None, "req_done": []}
+    if not name:
+        return web.json_response(out)
+    n_key = _name_norm(name)
+    try:
+        doc = _chat_load(n_key)
+        if doc:
+            last_a = None
+            for m in doc.get("msgs") or []:
+                if m.get("f") == "a" and not m.get("ru", False):
+                    out["chat_n"] += 1
+                    if float(m.get("ts", 0)) > out["chat_last_ts"]:
+                        out["chat_last_ts"] = float(m.get("ts", 0))
+                        last_a = m
+            if last_a is not None and out["chat_last_ts"] > after_chat:
+                out["chat_last"] = _msg_view(last_a)
+        _scan_requests()
+        cur = mbx_req.find({"name_n": n_key, "status": "done",
+                            "done_ts": {"$gt": after_req}}).sort("done_ts", -1).limit(10)
+        for r in cur:
+            out["req_done"].append({
+                "id": str(r.get("_id", "")),
+                "movie": str(r.get("movie", "")),
+                "movie_title": str(r.get("movie_title", "")),
+                "pid": str(r.get("pid", "")),
+                "done_ts": float(r.get("done_ts", 0)),
+            })
+    except Exception:
+        pass
+    return web.json_response(out)
+
+
+async def _api_admin_notify_poll(request):
+    """GET /admin/api/notify/poll?after_req=ts (কুকি-গার্ডেড)
+    অ্যাডমিন-অ্যাপের সার্ভিস ~১০ সেকেন্ডে ডাকে —
+    ① ইউজার-মেসেজের মিলিত আনরিড
+    ② নতুন pending রিকোয়েস্ট (ts > after_req) — নাম+মুভি প্রিভিউসহ"""
+    if not _admin_guarded(request):
+        return web.json_response({"ok": False}, status=401)
+    after_req = _after_param(request, "after_req")
+    out = {"ok": True, "unread_n": 0, "new_req_n": 0, "new_req": None}
+    try:
+        for doc in mbx_chat.find({}, {"msgs": 1}):
+            for m in doc.get("msgs") or []:
+                if m.get("f") == "u" and not m.get("ra", False):
+                    out["unread_n"] += 1
+        cur = mbx_req.find({"status": "pending", "ts": {"$gt": after_req}}).sort("ts", -1).limit(10)
+        latest = None
+        for r in cur:
+            out["new_req_n"] += 1
+            if latest is None or float(r.get("ts", 0)) > float(latest.get("ts", 0)):
+                latest = r
+        if latest is not None:
+            out["new_req"] = {
+                "name": str(latest.get("name", "")),
+                "movie": str(latest.get("movie", "")),
+                "ts": float(latest.get("ts", 0)),
+            }
+    except Exception:
+        pass
+    return web.json_response(out)
+
+
+# ════════════════ 🗑 v6.0.4 — শুধু-অ্যাডমিন মেসেজ-ডিলিট / চ্যাট-ক্লিন ════════════════
+# ইউজারের কোনো ডিলিট-অনুমতি নেই — তিনটা রুটই কুকি-গার্ডেড।
+#   ① একটা নির্দিষ্ট মেসেজ ডিলিট (unique mid ধরে)
+#   ② এক ইউজারের পুরো চ্যাট খালি
+#   ③ সব ইউজারের সব চ্যাট — টোটালি ক্লিন
+
+async def _api_admin_chat_msg_delete(request):
+    """POST /admin/api/chat/msg/delete {name, mid} → ওই এক মেসেজ মুছে যাবে ($pull)"""
+    if not _admin_guarded(request):
+        return web.json_response({"ok": False}, status=401)
+    d = await _json_or_none(request) or {}
+    name = _clean_text(d.get("name"), 40)
+    mid = _clean_text(d.get("mid"), 20)
+    if not name or not mid:
+        return web.json_response({"ok": False, "err": "name/mid নেই"}, status=400)
+    try:
+        r = mbx_chat.update_one({"_id": _name_norm(name)}, {"$pull": {"msgs": {"mid": mid}}})
+        return web.json_response({"ok": True,
+                                  "removed": int(getattr(r, "modified_count", 0) or 0)})
+    except Exception:
+        return web.json_response({"ok": False, "err": "সার্ভারে সমস্যা"}, status=500)
+
+
+async def _api_admin_chat_clear(request):
+    """POST /admin/api/chat/clear {name} → ওই ইউজারের পুরো চ্যাট খালি (আনরিডও শূন্য)"""
+    if not _admin_guarded(request):
+        return web.json_response({"ok": False}, status=401)
+    d = await _json_or_none(request) or {}
+    name = _clean_text(d.get("name"), 40)
+    if not name:
+        return web.json_response({"ok": False, "err": "name নেই"}, status=400)
+    try:
+        mbx_chat.update_one({"_id": _name_norm(name)},
+                            {"$set": {"msgs": [], "ts": _now()}})
+        return web.json_response({"ok": True})
+    except Exception:
+        return web.json_response({"ok": False, "err": "সার্ভারে সমস্যা"}, status=500)
+
+
+async def _api_admin_chats_clear_all(request):
+    """POST /admin/api/chats/clear-all → সব ইউজারের সব চ্যাট মুছে টোটালি ক্লিন"""
+    if not _admin_guarded(request):
+        return web.json_response({"ok": False}, status=401)
+    try:
+        r = mbx_chat.delete_many({})
+        return web.json_response({"ok": True,
+                                  "removed_chats": int(getattr(r, "deleted_count", 0) or 0)})
+    except Exception:
+        return web.json_response({"ok": False, "err": "সার্ভারে সমস্যা"}, status=500)
+
+
 # ────────────────────────── রুট টেবিল ──────────────────────────
 mbx_routes = web.RouteTableDef()
 mbx_routes.post("/api/request")(_api_request_submit)
@@ -562,6 +699,7 @@ mbx_routes.post("/api/chat/send")(_api_chat_send)
 mbx_routes.get("/api/chat/messages")(_api_chat_messages)
 mbx_routes.post("/api/chat/seen")(_api_chat_seen)
 mbx_routes.get("/api/chat/unread")(_api_chat_unread)
+mbx_routes.get("/api/notify/poll")(_api_notify_poll)
 mbx_routes.get("/media/{mid}")(_media_serve)
 mbx_routes.get("/admin/api/verify")(_api_admin_verify)
 mbx_routes.get("/admin/api/requests")(_api_admin_requests)
@@ -571,3 +709,7 @@ mbx_routes.get("/admin/api/chat/messages")(_api_admin_chat_messages)
 mbx_routes.post("/admin/api/chat/send")(_api_admin_chat_send)
 mbx_routes.post("/admin/api/chat/seen")(_api_admin_chat_seen)
 mbx_routes.get("/admin/api/unread-total")(_api_admin_unread_total)
+mbx_routes.get("/admin/api/notify/poll")(_api_admin_notify_poll)
+mbx_routes.post("/admin/api/chat/msg/delete")(_api_admin_chat_msg_delete)
+mbx_routes.post("/admin/api/chat/clear")(_api_admin_chat_clear)
+mbx_routes.post("/admin/api/chats/clear-all")(_api_admin_chats_clear_all)
