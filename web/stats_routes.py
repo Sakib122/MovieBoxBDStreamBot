@@ -744,6 +744,16 @@ a{color:#00E5A0}
 .pmrow{display:flex;gap:8px}
 .pmrow .mini{flex:1;padding:10px;font-size:14px}
 .pmcancel{background:#1A2140;color:#8B94B8}
+/* ── 🆕 ফিক্স-প্যাক: সেকশন-ট্যাব বার (রেফারেন্স-প্যানেলের মতো — সব সেকশন আলাদা ট্যাবে) ── */
+.ptabs{position:sticky;top:0;z-index:60;display:flex;gap:8px;overflow-x:auto;padding:10px 2px 12px;margin:0 -2px 6px;
+background:linear-gradient(180deg,rgba(7,10,20,.97) 82%,rgba(7,10,20,0));scrollbar-width:none}
+.ptabs::-webkit-scrollbar{display:none}
+.ptab{white-space:nowrap;padding:9px 16px;border-radius:999px;border:1px solid #232B4A;background:#11162A;color:#B9C2E8;
+font-size:14px;font-weight:600;cursor:pointer;user-select:none;transition:all .2s ease}
+.ptab:hover{border-color:#31406F;color:#E9EEFF}
+.ptab.on{background:linear-gradient(135deg,#2A64F6,#8F7BFF);color:#fff;border-color:transparent;box-shadow:0 4px 14px rgba(84,90,255,.35)}
+.tabsec{min-width:0}
+.tabnote{font-size:12.5px;color:#8B94B8;margin:-6px 0 10px}
 """
 
 
@@ -758,6 +768,32 @@ def _page(title: str, body: str) -> web.Response:
 
 
 ADMIN_JS = """
+/* ═══ 🆕 ফিক্স-প্যাক: সেকশন-ট্যাব — সব সেকশন এক পেজে চাপা না থেকে আলাদা ট্যাবে ═══
+   ⚡ ওভারভিউ | 🎬 মুভি | 📩 রিকোয়েস্ট | 💬 চ্যাট | 💰 অ্যাডস | 🚀 আপডেট
+   বাছাই localStorage-এ মনে থাকে; অ্যাডমিন-অ্যাপের ড্যাশবোর্ড-ওয়েবভিউতেও একইভাবে চলে। */
+function tabGo(k){
+  var ok = false;
+  document.querySelectorAll('.tabsec').forEach(function(s){
+    var on = s.getAttribute('data-tab') === k;
+    if (on) ok = true;
+    s.style.display = on ? '' : 'none';
+  });
+  if (!ok){ k = 'ov'; document.querySelectorAll('.tabsec').forEach(function(s){
+    s.style.display = (s.getAttribute('data-tab') === 'ov') ? '' : 'none'; }); }
+  document.querySelectorAll('.ptab').forEach(function(b){
+    b.classList.toggle('on', b.getAttribute('data-tab') === k); });
+  try{ localStorage.setItem('mbx_tab', k); }catch(e){}
+  return false;
+}
+function tabInit(){
+  document.querySelectorAll('.ptab').forEach(function(b){
+    b.addEventListener('click', function(){ tabGo(b.getAttribute('data-tab')); return false; });
+  });
+  var saved = 'ov';
+  try{ saved = localStorage.getItem('mbx_tab') || 'ov'; }catch(e){}
+  tabGo(saved);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tabInit); else tabInit();
 (function(){
   function cu(el){
     var n = parseInt(el.getAttribute('data-n')||'0',10)||0;
@@ -1103,6 +1139,11 @@ _REQCHAT_CSS = """
 .cicon{width:40px;height:40px;border-radius:10px;border:1px solid #2C3763;background:#0B0F1F;color:#B8C4FF;font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .cicon.rec{background:#3A1622;color:#FF7A93;border-color:#6E2B3C;animation:pulse 1.2s ease infinite}
 .csend{background:linear-gradient(135deg,#00E5A0,#7C6CFF);color:#04121B;border:0;border-radius:10px;width:44px;height:40px;font-size:16px;cursor:pointer;font-weight:700}
+/* ── 🆕 ফিক্স-প্যাক: রিকোয়েস্ট-রিপ্লাই মোড + ভয়েস-দৈর্ঘ্য ── */
+.rbtn.reply{background:#1E2B5C;color:#8FB2FF}
+.rqband{background:#0E2B35;border:1px solid #1D5B4B;color:#39D9E5;font-size:12.5px;font-weight:700;padding:8px 12px;border-radius:10px;margin:0 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rhead{font-size:11.5px;font-weight:700;color:#FFD666;margin:0 0 4px;border-left:3px solid #FFD666;padding-left:6px}
+.vdur{font-size:11px;opacity:.85;margin-left:2px}
 @media(max-width:760px){
   .chatwrap{flex-direction:column}
   .clist{width:100%;max-height:240px}
@@ -1115,6 +1156,16 @@ _REQCHAT_JS = """
 /* ═══ 🎬 Movie Request + 💬 অ্যাডমিন চ্যাট (v6.0) ═══ */
 var rqFilter = 'all', rqQ = '';
 var curChat = '', chatAfter = 0, chatTimer = null, mediaRec = null, recChunks = [];
+/* 🆕 ফিক্স-প্যাক: রিকোয়েস্ট থেকে রিপ্লাই — reqReplyFor = মুভির নাম;
+   চালু থাকলে এই ইউজারকে পাঠানো প্রতিটা মেসেজ "আপনার রিকোয়েস্ট মুভির আপডেট" হেডলাইনে যাবে।
+   recStartAt = ভয়েস রেকর্ডিং শুরুর সময় — থামলে দৈর্ঘ্য (দ্বিতীয়ে) মেপে dur ফিল্ডে যায়। */
+var reqReplyFor = '';
+var recStartAt = 0;
+function vdurF(s){
+  s = parseInt(s||0,10); if (!(s>0)) return '';
+  var m = Math.floor(s/60), r = s%60;
+  return m + ':' + (r<10?'0':'') + r;
+}
 function escH(s){ return String(s||'').replace(/[&<>"']/g, function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function agoF(ts){
@@ -1176,6 +1227,9 @@ function reqTick(){
             ? '<button class="rbtn undo" onclick="return rAct(\\'' + it.id + '\\',\\'pending\\',this)">↩ আবার চালু</button>'
             : '<button class="rbtn done" onclick="return rAct(\\'' + it.id + '\\',\\'done\\',this)">✅ হয়ে গেছে</button>')
         + '<button class="rbtn del" onclick="return rAct(\\'' + it.id + '\\',\\'delete\\',this)">🗑</button>'
+        /* 🆕 ফিক্স-প্যাক: ✉ রিপ্লাই — রিকোয়েস্টের পাশেই উত্তর; ইউজারের চ্যাটে
+           "আপনার রিকোয়েস্ট মুভির আপডেট" হেডলাইনসহ যাবে (হঠাৎ-মেসেজ কনফিউশন শেষ) */
+        + '<button class="rbtn reply" onclick="return reqReply(\\'' + escH(it.name).replace(/'/g,'&#39;') + '\\',\\'' + escH(mv).replace(/'/g,'&#39;') + '\\')">✉ রিপ্লাই</button>'
         + '</div>';
     }).join('');
   }).catch(function(){});
@@ -1191,9 +1245,11 @@ function chatTick(){
     box.innerHTML = items.map(function(c){
       var av = escH((c.name || '?').trim().charAt(0).toUpperCase() || '?');
       var lastTxt = c.last && c.last.t === 'text' ? c.last.x
-        : (c.last && c.last.t === 'img' ? '📷 ছবি' : (c.last && c.last.t === 'voice' ? '🎤 ভয়েস' : ''));
+        : (c.last && c.last.t === 'img' ? '📷 ছবি'
+          : (c.last && c.last.t === 'voice'
+            ? /* 🆕 ভয়েসে দৈর্ঘ্যও */ ('🎤 ' + (vdurF(c.last.d) || 'ভয়েস')) : ''));
       var who = c.last && c.last.f === 'u' ? '' : 'আপনি: ';
-      return '<div class="crow' + (curChat === c.name ? ' on' : '') + '" onclick="return chatOpen(this,\\'' +
+      return '<div class="crow' + (curChat === c.name ? ' on' : '') + '" data-name="' + escH(c.name).replace(/'/g,'&#39;') + '" onclick="return chatOpen(this,\\'' +
         escH(c.name).replace(/'/g, '&#39;') + '\\')">'
         + '<div class="cavatar">' + av + '</div>'
         + '<div class="cmeta"><div class="cname">' + escH(c.name) + '</div>'
@@ -1203,13 +1259,32 @@ function chatTick(){
     }).join('');
   }).catch(function(){});
 }
+/* 🆕 ফিক্স-প্যাক: রিকোয়েস্ট থেকে রিপ্লাই — চ্যাট-ট্যাবে গিয়ে ওই ইউজারের ইনবক্স খুলবে,
+   রিপ্লাই-মোড চালু (হেডলাইনসহ মেসেজ যাবে) */
+function reqReply(name, movie){
+  reqReplyFor = movie || '';
+  var row = null;
+  document.querySelectorAll('.crow').forEach(function(r){
+    if (r.getAttribute('data-name') === name) row = r; });
+  tabGo('ch');
+  chatOpen(row, name);
+  return false;
+}
+function reqReplyOff(){
+  reqReplyFor = '';
+  var b = document.getElementById('rqBand'); if (b) b.remove();
+  return false;
+}
 function chatOpen(el, name){
   curChat = name; chatAfter = 0;
   document.querySelectorAll('.crow').forEach(function(r){ r.classList.remove('on'); });
-  el.classList.add('on');
+  if (el) el.classList.add('on');
   var box = document.getElementById('chatBox');
   box.innerHTML = '<div class="cinbox"><div class="cinboxhead">💬 ' + escH(name) +
     '<button class="rbtn del" style="margin-left:auto" onclick="return chatClose()">✕ বন্ধ</button></div>' +
+    /* 🆕 রিপ্লাই-মোড চালু থাকলে ব্যানার */
+    (reqReplyFor ? '<div class="rqband" id="rqBand">🎬 রিপ্লাই মোড — "' + escH(reqReplyFor) +
+      '"-এর আপডেট-হেডলাইনে যাবে <button class="rbtn del" style="margin-left:auto" onclick="return reqReplyOff()">মোড বন্ধ</button></div>' : '') +
     '<div class="cmsgs" id="cmsgs"><div class="cempty">লোড হচ্ছে…</div></div>' +
     '<div class="ccomp">' +
     '<input type="file" id="cImg" accept="image/*" style="display:none" onchange="chatFile(this)">' +
@@ -1241,8 +1316,11 @@ function chatPoll(){
       var el = document.createElement('div');
       el.className = 'cmsg ' + (m.f === 'a' ? 'a' : 'u');
       var inner = '';
+      /* 🆕 রিকোয়েস্ট-রিপ্লাই হেডলাইন — মেসেজের উপরেই ছোট হেড-লাইন */
+      if (m.rh) inner += '<div class="rhead">🎬 আপনার রিকোয়েস্ট মুভির আপডেট — ' + escH(m.rh) + '</div>';
       if (m.t === 'img' && m.m) inner += '<img src="/media/' + m.m + '" loading="lazy">';
-      if (m.t === 'voice' && m.m) inner += '<audio controls preload="none" src="/media/' + m.m + '"></audio>';
+      if (m.t === 'voice' && m.m) inner += '<audio controls preload="none" src="/media/' + m.m + '"></audio>' +
+        (m.d ? '<span class="vdur">⏱ ' + vdurF(m.d) + '</span>' : '');
       if (m.x) inner += linkify(m.x);
       inner += '<span class="ct">' + (m.f === 'a' ? 'আপনি · ' : '') + agoF(m.ts) + '</span>';
       el.innerHTML = inner;
@@ -1257,14 +1335,16 @@ function chatSend(){
   var t = document.getElementById('cText'); if (!t) return false;
   var v = (t.value || '').trim(); if (!v) return false;
   t.value = '';
+  /* 🆕 রিপ্লাই-মোড চালু থাকলে rh যাবে — ইউজারের অ্যাপে হেডলাইনসহ দেখাবে */
   fetch('/admin/api/chat/send', {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({name: curChat, text: v})}).then(function(){ chatPoll(); chatTick(); });
+    body: JSON.stringify({name: curChat, text: v, rh: reqReplyFor})}).then(function(){ chatPoll(); chatTick(); });
   return false;
 }
 function chatFile(inp){
   if (!curChat || !inp.files || !inp.files[0]) return false;
   var fd = new FormData();
   fd.append('name', curChat);
+  if (reqReplyFor) fd.append('rh', reqReplyFor);
   if (inp.id === 'cImg') fd.append('image', inp.files[0]); else fd.append('voice', inp.files[0]);
   inp.value = '';
   fetch('/admin/api/chat/send', {method:'POST', body: fd}).then(function(){ chatPoll(); chatTick(); });
@@ -1279,6 +1359,7 @@ function recToggle(){
   navigator.mediaDevices.getUserMedia({audio: true}).then(function(st){
     mediaRec = new MediaRecorder(st);
     recChunks = [];
+    recStartAt = Date.now();   /* 🆕 দৈর্ঘ্য-মাপা শুরু */
     mediaRec.ondataavailable = function(e){ if (e.data.size) recChunks.push(e.data); };
     mediaRec.onstop = function(){
       st.getTracks().forEach(function(tr){ tr.stop(); });
@@ -1286,6 +1367,10 @@ function recToggle(){
       var blob = new Blob(recChunks, {type: mediaRec.mimeType || 'audio/webm'});
       if (curChat){
         var fd = new FormData(); fd.append('name', curChat); fd.append('voice', blob, 'voice.webm');
+        /* 🆕 ভয়েসের দৈর্ঘ্য (সেকেন্ড) + রিপ্লাই-হেডলাইন — বাবলে ⏱ 0:12 দেখাবে */
+        var recSec = Math.max(1, Math.round((Date.now() - recStartAt) / 1000));
+        fd.append('dur', String(recSec));
+        if (reqReplyFor) fd.append('rh', reqReplyFor);
         fetch('/admin/api/chat/send', {method:'POST', body: fd}).then(function(){ chatPoll(); chatTick(); });
       }
       mediaRec = null;
@@ -1299,13 +1384,15 @@ reqTick(); chatTick();
 setInterval(function(){ reqTick(); chatTick(); }, 8000);
 """
 
-_REQCHAT_HTML = (
+_REQ_HTML = (
     _REQCHAT_CSS
     + """
 <h2 id="mreq">🎬 Movie Request — ইউজারদের মুভির অনুরোধ <span class="dim" id="reqCount" style="font-size:13px"></span></h2>
 <div class="sub">ইউজার অ্যাপে নাম + মুভির নাম + সাল দিয়ে অনুরোধ করলে এখানে চলে আসে ·
 ব্লগে মিলে-যাওয়া মুভি আপলোড হলে <b style="color:#39D9E5">🤖 অটো-ম্যাচ</b> হয়ে ইউজারের অ্যাপে
-নোটিফিকেশন চলে যায় (পোস্টারসহ) · চাইলে নিজে ✅ মার্ক / ↩ আন্ডু / 🗑 মুছতে পারেন। লিস্ট ৮ সেকেন্ড পরপর টাটকা হয়।</div>
+নোটিফিকেশন চলে যায় (পোস্টারসহ) · চাইলে নিজে ✅ মার্ক / ↩ আন্ডু / 🗑 মুছতে পারেন। লিস্ট ৮ সেকেন্ড পরপর টাটকা হয়।
+<b style="color:#8FB2FF">✉ রিপ্লাই</b> চাপলে সরাসরি ওই ইউজারের চ্যাট খুলবে — উত্তর যাবে
+"আপনার রিকোয়েস্ট মুভির আপডেট" হেডলাইনসহ (ইউজার বুঝবে কোন রিকোয়েস্টের উত্তর)।</div>
 <div class="rbar">
   <span class="rchip on" data-f="all" onclick="return rqSetFilter('all',this)">সব</span>
   <span class="rchip" data-f="pend" onclick="return rqSetFilter('pend',this)">⏳ চলমান</span>
@@ -1313,18 +1400,20 @@ _REQCHAT_HTML = (
   <input class="search" type="search" placeholder="🔍 নাম / মুভি খোঁজো…" oninput="rqSearch(this.value)" autocomplete="off">
 </div>
 <div id="reqList"><div class="cempty">লোড হচ্ছে…</div></div>
+"""
+)
 
+_CHAT_HTML = """
 <h2 id="chat">💬 অ্যাডমিন চ্যাট — ইউজারদের সাথে Messenger-স্টাইল কথা</h2>
 <div class="sub">ইউজার অ্যাপের "Admin Chat" থেকে নাম দিয়ে মেসেজ দিলে এখানে দেখা যাবে ·
 টেক্সট + 📷 ছবি/স্ক্রিনশট + 🎤 ভয়েস — সব পাঠানো যায় · ইউজারের অ্যাপেও নোটিফিকেশন যাবে ·
-<b style="color:#FFC24B">আনরিড ব্যাজ</b> = ইউজার এখনো পড়েনি।</div>
+<b style="color:#FFC24B">আনরিড ব্যাজ</b> = ইউজার এখনো পড়েনি · 🆕 ভয়েসের পাশে ⏱ দৈর্ঘ্য দেখাবে।</div>
 <div class="chatwrap">
   <div class="clist" id="chatList"><div class="cempty">লোড হচ্ছে…</div></div>
   <div class="cinbox" id="chatBox"><div class="cempty">👇 বাঁ দিক থেকে কারো নামে ক্লিক করে চ্যাট খোলো</div></div>
 </div>
 <script>__REQCHAT_JS__</script>
-"""
-).replace("__REQCHAT_JS__", _REQCHAT_JS)
+""".replace("__REQCHAT_JS__", _REQCHAT_JS)
 
 
 @stats_routes.get("/admin")
@@ -1576,59 +1665,85 @@ async def admin_home(request):
 
     body = f"""
     <h1>MovieBoxBD অ্যাডমিন প্যানেল</h1>
-    <div class="sub">লাইভ স্ট্যাট — <a href="/admin/logout" style="color:#8B94B8">লগআউট</a></div>
+    <div class="sub">লাইভ স্ট্যাট — <a href="/admin/logout" style="color:#8B94B8">লগআউট</a> ·
+    🆕 সব সেকশন এখন আলাদা ট্যাবে — উপরের বার থেকে যেটা চাও খোলো (বাছাই মনে থাকে)</div>
 
-    <div class="cards">
-      <div class="card live"><div class="n" id="liveN" data-n="{live_now}">{live_now}</div><div class="t">🔴 এখন লাইভ (১ মিনিটে)</div></div>
-      <div class="card"><div class="n" data-n="{active_today}">{active_today}</div><div class="t">🟢 আজ অ্যাক্টিভ</div></div>
-      <div class="card"><div class="n" data-n="{new_today}">{new_today}</div><div class="t">✨ আজ নতুন জয়েন</div></div>
-      <div class="card"><div class="n" data-n="{total}">{total}</div><div class="t">👥 মোট ইউজার</div></div>
+    <div class="ptabs">
+      <span class="ptab on" data-tab="ov">⚡ ওভারভিউ</span>
+      <span class="ptab" data-tab="mv">🎬 মুভি</span>
+      <span class="ptab" data-tab="rq">📩 রিকোয়েস্ট</span>
+      <span class="ptab" data-tab="ch">💬 চ্যাট</span>
+      <span class="ptab" data-tab="ads">💰 অ্যাডস</span>
+      <span class="ptab" data-tab="up">🚀 আপডেট</span>
     </div>
-    <div class="box" id="liveUsersBox" style="display:none;margin-top:10px">
-      <div style="font-weight:700;margin-bottom:4px">👀 কে কী দেখছে — লাইভ (১ মিনিটে)</div>
-      <div id="liveUsers"></div>
+
+    <div class="tabsec" data-tab="ov">
+      <div class="cards">
+        <div class="card live"><div class="n" id="liveN" data-n="{live_now}">{live_now}</div><div class="t">🔴 এখন লাইভ (১ মিনিটে)</div></div>
+        <div class="card"><div class="n" data-n="{active_today}">{active_today}</div><div class="t">🟢 আজ অ্যাক্টিভ</div></div>
+        <div class="card"><div class="n" data-n="{new_today}">{new_today}</div><div class="t">✨ আজ নতুন জয়েন</div></div>
+        <div class="card"><div class="n" data-n="{total}">{total}</div><div class="t">👥 মোট ইউজার</div></div>
+      </div>
+      <div class="box" id="liveUsersBox" style="display:none;margin-top:10px">
+        <div style="font-weight:700;margin-bottom:4px">👀 কে কী দেখছে — লাইভ (১ মিনিটে)</div>
+        <div id="liveUsers"></div>
+      </div>
+      <div class="sub">🔴 লাইভ সংখ্যা আর "👀 কে কী দেখছে" লিস্ট প্রতি ১ মিনিটে নিজে নিজে আপডেট হয় · পেজ রিফ্রেশ দিলেই সাথে সাথে হার্টবিট থেকে টাটকা রেজাল্ট।</div>
+
+      <h2>📅 শেষ ৭ দিনে জয়েন (প্রতিদিন)</h2>
+      <table>{bars_html}</table>
+
+      <h2>⬇ ডাউনলোড হয়েছে যেসব মুভি (৩০ দিন — সবগুলো)</h2>
+      {table_html(dls, "ডাউনলোড")}
     </div>
-    <div class="sub">🔴 লাইভ সংখ্যা আর "👀 কে কী দেখছে" লিস্ট প্রতি ১ মিনিটে নিজে নিজে আপডেট হয় · পেজ রিফ্রেশ দিলেই সাথে সাথে হার্টবিট থেকে টাটকা রেজাল্ট।</div>
 
-    <h2 id="pins">📌 পিন করা মুভি — অ্যাপ হোমে "এখন সবাই দেখছে" রো (সর্বোচ্চ ১০টা)</h2>
-    {pin_note}
-    <div class="sub">নাম্বার বদলে 💾 চাপলেই ওই নাম্বারে বসে যাবে (পরেরগুলো এক ঘর করে সরবে) · ✕ চাপলে পিন উঠে যাবে ·
-    রানিং অ্যাপের হোমে পরের লোডেই বসে যাবে — <b style="color:#00E5A0">নতুন APK লাগবে না</b>।
-    নতুন পিন বসাতে নিচের মুভি টেবিলের ডানে 📌 বাটন।</div>
-    {pin_html}
+    <div class="tabsec" data-tab="mv" style="display:none">
+      <h2 id="pins">📌 পিন করা মুভি — অ্যাপ হোমে "এখন সবাই দেখছে" রো (সর্বোচ্চ ১০টা)</h2>
+      {pin_note}
+      <div class="sub">নাম্বার বদলে 💾 চাপলেই ওই নাম্বারে বসে যাবে (পরেরগুলো এক ঘর করে সরবে) · ✕ চাপলে পিন উঠে যাবে ·
+      রানিং অ্যাপের হোমে পরের লোডেই বসে যাবে — <b style="color:#00E5A0">নতুন APK লাগবে না</b>।
+      নতুন পিন বসাতে নিচের মুভি টেবিলের ডানে 📌 বাটন।</div>
+      {pin_html}
 
-    <h2>🎬 আপলোড হওয়া মুভি/সিরিজ — ব্লগের সবগুলো</h2>
-    {movies_html}
+      <h2>🎬 আপলোড হওয়া মুভি/সিরিজ — ব্লগের সবগুলো</h2>
+      {movies_html}
+    </div>
 
-    {_REQCHAT_HTML}
+    <div class="tabsec" data-tab="rq" style="display:none">
+    {_REQ_HTML}
+    </div>
 
-    <h2>📅 শেষ ৭ দিনে জয়েন (প্রতিদিন)</h2>
-    <table>{bars_html}</table>
+    <div class="tabsec" data-tab="ch" style="display:none">
+    {_CHAT_HTML}
+    </div>
 
-    <h2>⬇ ডাউনলোড হয়েছে যেসব মুভি (৩০ দিন — সবগুলো)</h2>
-    {table_html(dls, "ডাউনলোড")}
-
-    <h2>📱 ভার্সন বিতরণ</h2>
-    <div class="cur">{vers_html}</div>
-
-    <h2>🚀 অ্যাপ আপডেট ব্রডকাস্ট</h2>
-    <div class="cur">{cur_html}</div>
-    <form method="post" action="/admin/setupdate">
-      <div class="sub" style="margin-bottom:6px">নতুন APK Release-এ উঠলে এখানে ভার্সন দাও —
-      সব ইউজারের অ্যাপে উপরে সবুজ ব্যানার + নোটিফিকেশন যাবে (অ্যাপ খুললে / ১৫ মিনিট পরপর)।</div>
-      <label>নতুন versionCode (build.gradle-এর versionCode — যেমন 7)</label>
-      <input name="code" type="number" min="1" required>
-      <label>ভার্সন নাম (যেমন 2.6)</label>
-      <input name="name" placeholder="2.6" required>
-      <label>APK ডাউনলোড লিঙ্ক (GitHub Release-এর MovieBoxBD.apk লিঙ্ক)</label>
-      <input name="url" type="url" placeholder="https://github.com/Sakib122/MovieBoxBD-App/releases/…" required>
-      <label>ছোট মেসেজ (ইউজার কী পাবে — যেমন: সাউন্ড সমস্যা ফিক্স)</label>
-      <input name="msg" placeholder="নতুন ফিচার ও ফিক্স">
-      <button type="submit">🚀 আপডেট ঘোষণা করো</button>
-      <button type="submit" formaction="/admin/clearupdate" class="gray">⏹ আপডেট বন্ধ করো</button>
-    </form>
-
+    <div class="tabsec" data-tab="ads" style="display:none">
     {ads_html}
+    </div>
+
+    <div class="tabsec" data-tab="up" style="display:none">
+      <h2>📱 ভার্সন বিতরণ</h2>
+      <div class="cur">{vers_html}</div>
+
+      <h2>🚀 অ্যাপ আপডেট ব্রডকাস্ট</h2>
+      <div class="cur">{cur_html}</div>
+      <form method="post" action="/admin/setupdate">
+        <div class="sub" style="margin-bottom:6px">নতুন APK Release-এ উঠলে এখানে ভার্সন দাও —
+        সব ইউজারের অ্যাপে উপরে সবুজ ব্যানার + নোটিফিকেশন যাবে (অ্যাপ খুললে / ১৫ মিনিট পরপর)।
+        🆕 এখন ইউজার "আপডেট" ট্যাপ করলেই অ্যাপ নিজেই APK ডাউনলোড করে ইনস্টলের প্রম্পট দেবে — সাথে সাথে আপডেট।</div>
+        <label>নতুন versionCode (build.gradle-এর versionCode — যেমন 7)</label>
+        <input name="code" type="number" min="1" required>
+        <label>ভার্সন নাম (যেমন 2.6)</label>
+        <input name="name" placeholder="2.6" required>
+        <label>APK ডাউনলোড লিঙ্ক (GitHub Release-এর MovieBoxBD.apk লিঙ্ক)</label>
+        <input name="url" type="url" placeholder="https://github.com/Sakib122/MovieBoxBD-App/releases/…" required>
+        <label>ছোট মেসেজ (ইউজার কী পাবে — যেমন: সাউন্ড সমস্যা ফিক্স)</label>
+        <input name="msg" placeholder="নতুন ফিচার ও ফিক্স">
+        <button type="submit">🚀 আপডেট ঘোষণা করো</button>
+        <button type="submit" formaction="/admin/clearupdate" class="gray">⏹ আপডেট বন্ধ করো</button>
+      </form>
+    </div>
+
     {PIN_MODAL_HTML}
     <script>{ADMIN_JS}</script>
     """

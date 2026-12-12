@@ -108,6 +108,9 @@ def _msg_view(m: dict) -> dict:
         "x": str(m.get("x", "")),
         "m": str(m.get("m", "")),
         "ts": float(m.get("ts", 0)),
+        # 🆕 ফিক্স-প্যাক: ভয়েস-দৈর্ঘ্য (সেকেন্ড) + রিকোয়েস্ট-রিপ্লাই হেডলাইন
+        "d": int(m.get("d", 0) or 0),
+        "rh": str(m.get("rh", "")),
     }
 
 
@@ -264,18 +267,44 @@ async def _api_request_check(request):
 # ════════════════════ 💬 Admin Chat — ইউজার API ════════════════════
 
 async def _chat_send_common(request, side: str):
-    """ইউজার হোক বা অ্যাডমিন — মেসেজ জোড়ার এক ফাংশন (multipart: name, text, image, voice)"""
+    """ইউজার হোক বা অ্যাডমিন — মেসেজ জোড়ার এক ফাংশন (multipart/JSON: name, text, image, voice)
+    🆕 ফিক্স-প্যাক: dur (ভয়েসের দৈর্ঘ্য সেকেন্ডে) + rh (রিকোয়েস্ট-রিপ্লাই হেডলাইন = মুভির নাম)
+    দুই-ই multipart-ফিল্ড বা JSON-ফিল্ড হিসেবে আসতে পারে। 🛠 সাথে প্যানেলের টেক্সট-সেন্ড
+    application/json পাঠাত — aiohttp request.post() JSON পার্স করে না, তাই "নাম নেই"
+    400-এ আটকে যেত — এখন JSON-বডিও নিজেই পার্স হয়।"""
     try:
-        form = await request.post()
-        name = _clean_text(form.get("name"), 40)
+        dur = 0
+        rh = ""
+        if (request.content_type or "").startswith("application/json"):
+            d = await _json_or_none(request) or {}
+            name = _clean_text(d.get("name"), 40)
+            text = _clean_text(d.get("text"), 2000)
+            try:
+                dur = int(d.get("dur", 0) or 0)
+            except Exception:
+                dur = 0
+            rh = _clean_text(d.get("rh"), 120)
+            form = d   # নিচের মিডিয়া-লুপে form.get() None দেবে — JSON-এ মিডিয়া থাকে না
+        else:
+            form = await request.post()
+            name = _clean_text(form.get("name"), 40)
+            text = _clean_text(form.get("text"), 2000)
+            try:
+                dur = int(form.get("dur", 0) or 0)
+            except Exception:
+                dur = 0
+            rh = _clean_text(form.get("rh"), 120)
         if not name:
             return web.json_response({"ok": False, "err": "নাম নেই"}, status=400)
-        text = _clean_text(form.get("text"), 2000)
         n_key = _name_norm(name)
         # 🛠 v6.0.3: প্রতিটা মেসেজে unique আইডি — পোলে একই ts ফিরে এলেও
         # ক্লায়েন্ট mid দেখে ডুপ্লিকেট বাদ দিতে পারবে
         msg = {"mid": uuid.uuid4().hex[:12], "f": side, "t": "text", "x": text, "m": "",
                "ts": _now(), "ra": side == "a", "ru": side == "u"}
+        # 🆕 রিকোয়েস্ট-রিপ্লাই হেডলাইন — শুধু অ্যাডমিনের পাঠানো মেসেজেই মান্য
+        # (ইউজার নিজের মেসেজে ভুয়া হেডলাইন বসাতে পারবে না)
+        if rh and side == "a":
+            msg["rh"] = rh
         ftype = "text"
         for field, kinds in (("image", "image/"), ("voice", "audio/")):
             f = form.get(field)
@@ -293,6 +322,9 @@ async def _chat_send_common(request, side: str):
                     return web.json_response({"ok": False, "err": "মিডিয়া সেভ হয়নি"}, status=500)
                 ftype = "img" if field == "image" else "voice"
                 msg.update({"t": ftype, "x": _clean_text(form.get("caption"), 300), "m": mid})
+                # 🆕 ভয়েসের দৈর্ঘ্য (সেকেন্ড) — রেকর্ডার মেপে পাঠালে বাবলে 0:12 দেখাবে
+                if ftype == "voice" and 1 <= dur <= 3599:
+                    msg["d"] = dur
         if ftype == "text" and not text:
             return web.json_response({"ok": False, "err": "খালি মেসেজ"}, status=400)
         if not _chat_append(n_key, name, msg):
